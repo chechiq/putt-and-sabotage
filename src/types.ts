@@ -210,7 +210,7 @@ export interface IPhysicsWorld {
   setTraps(traps: readonly TrapState[]): void;
   /** roundTime = 0, pucks and coins reset, balls removed. */
   resetRound(): void;
-  /** Spawns at the tee when no position is given. Balls ignore each other per the ghost rule. */
+  /** `position` is the ball centre, not the surface point. Spawns at the tee when it is not given. Balls ignore each other per the ghost rule. */
   addBall(playerId: PlayerId, position?: Vec3): void;
   removeBall(playerId: PlayerId): void;
   /** Accumulator step; frameDelta is clamped to maxFrameDelta. Returns the events of all steps taken. */
