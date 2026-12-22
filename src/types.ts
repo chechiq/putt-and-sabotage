@@ -413,6 +413,8 @@ export interface GhostView {
   color: string;
   /** null for other players' ghosts: only a colour, no verdict. */
   valid: boolean | null;
+  /** Portals only: which half is being placed. */
+  portalRole?: 'blue' | 'orange';
 }
 
 export interface AimView { origin: Vec3; dir: Vec2; power01: number; preview: AimPreview }
@@ -432,16 +434,31 @@ export interface BallModel {
   hat: Object3D;
   dispose(): void;
 }
+export interface CourseModel {
+  root: Object3D;
+  /** Idle motion of the scenery. */
+  update(time: number): void;
+  /** Frees what belongs to this course only. */
+  dispose(): void;
+}
 
+/**
+ * Shared geometry and materials belong to the factory and are freed by its dispose(). Nobody else mutates or
+ * disposes them: a tinted or transparent copy (ghosts, highlights) needs cloned materials.
+ */
 export interface IAssetFactory {
+  /** Local +X is forward, the origin is the footprint centre at surface height. The scene sets position and yaw. */
   createTrap(trapId: TrapId, ownerColor: string, portalRole?: 'blue' | 'orange'): TrapModel;
   createBall(profile: Pick<PlayerProfile, 'color' | 'pattern' | 'hatId'>): BallModel;
   createPuck(): Object3D;
-  createCourse(course: CourseDefinition): Object3D;
+  /** Surfaces, cup well, walls, underbelly, scenery. No flag, no sky. */
+  createCourse(course: CourseDefinition): CourseModel;
   createFlag(color: string): Object3D;
   createSky(): Object3D;
   /** Small PNG data URL for cards. */
   createTrapIcon(trapId: TrapId, superBomb: boolean): string;
+  /** Small PNG data URL of the ball in its hat, for the lobby, HUD and podium. */
+  createBallIcon(profile: Pick<PlayerProfile, 'color' | 'pattern' | 'hatId'>): string;
   dispose(): void;
 }
 
@@ -471,6 +488,8 @@ export interface ISceneManager {
   /** Noisy zones pulse red while the player builds. */
   showBuildZones(visible: boolean): void;
   setAim(aim: AimView | null): void;
+  /** Best first, up to three stand on the podium. null removes it. */
+  setPodium(ranking: readonly PlayerProfile[] | null): void;
   setCameraMode(mode: CameraMode, targetId?: PlayerId | null): void;
   /** Horizontal unit direction the camera looks at. */
   getCameraForward(): Vec2;
@@ -627,9 +646,17 @@ export interface UIView {
 }
 export interface LobbyView { roomCode: string | null; isHost: boolean; players: PlayerProfile[]; connecting: boolean }
 
+/** PNG data URLs, cached by the asset factory. */
+export interface UIIcons {
+  trap(trapId: TrapId, superBomb: boolean): string;
+  ball(profile: Pick<PlayerProfile, 'color' | 'pattern' | 'hatId'>): string;
+}
+
 export interface IUIManager {
-  init(container: HTMLElement, settings: Settings, getIcon: (trapId: TrapId, superBomb: boolean) => string): void;
+  /** The engine stores the settings; the UI only reports changes through `settings_changed`. */
+  init(container: HTMLElement, settings: Settings, icons: UIIcons): void;
   onIntent(handler: (intent: UIIntent) => void): void;
+  /** Shown until the first update() with a phase other than LOBBY. */
   showLobby(view: LobbyView): void;
   update(view: UIView): void;
   handleGameEvent(event: GameEvent, match: MatchState): void;
