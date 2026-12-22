@@ -1,0 +1,564 @@
+import { describe, expect, it } from 'vitest';
+import { autoPortalExit, bombTargets, placementError } from '../src/core/BuildGrid';
+import { GameStateMachine } from '../src/core/GameStateMachine';
+import { cardWeight, dealCards } from '../src/core/PartyBox';
+import { attributeDeath, scoreRound, type RoundEntry } from '../src/core/Scoring';
+import { createRng, nextRotation } from '../src/core/shared';
+import type {
+  CourseDefinition, GameEvent, GameMode, PartyCard, PlayerId, PlayerProfile, RotStep, ScoreReason,
+  TrapId, TrapState, Vec3,
+} from '../src/types';
+
+const at = (x: number, z: number): Vec3 => ({ x, y: 0, z });
+
+/** Flat 20x20 square with a step at z >= 7 and a no-build strip at x in [2, 3]. */
+function fakeCourse(): CourseDefinition {
+  const inside = (x: number, z: number): boolean => Math.abs(x) <= 10 && Math.abs(z) <= 10;
+  return {
+    id: 'meadow', name: 'Тест', description: '', bounds: { minX: -10, maxX: 10, minZ: -10, maxZ: 10 },
+    tee: at(-8, 0), teeYaw: 0, cup: at(8, 0), surfaceMeshes: [], walls: [],
+    noBuildZones: [{ minX: 2, maxX: 3, minZ: -10, maxZ: 10 }], waypoints: [],
+    getSurfaceHeightAt: (x, z) => (inside(x, z) ? (z >= 7.5 ? 1 : 0) : null),
+    getBaseSurfaceAt: (x, z) => (inside(x, z) ? 'grass' : null),
+  };
+}
+
+const profile = (id: string): PlayerProfile => ({ id, name: id, color: '#fff', pattern: 'solid', hatId: 'none', bot: null });
+
+function start(n = 3, mode: GameMode = 'solo', seed = 1, targetScore = 500): GameStateMachine {
+  const m = new GameStateMachine();
+  m.startMatch(
+    { mode, courseId: 'meadow', targetScore, hopEnabled: true, fillWithBots: false, seed },
+    ['a', 'b', 'c', 'd'].slice(0, n).map(profile),
+    fakeCourse(),
+  );
+  return m;
+}
+
+const P = (m: GameStateMachine, id: PlayerId) => m.state.players.find((p) => p.id === id)!;
+
+/** Puts the wanted items into the players' hands and opens the build phase. */
+function build(m: GameStateMachine, items: Partial<Record<PlayerId, TrapId | 'super'>>): void {
+  expect(m.state.phase).toBe('PARTY_BOX');
+  m.state.cards = m.state.players.map((p, i): PartyCard => {
+    const item = items[p.id] ?? 'bumper';
+    return { uid: `k${i}`, trapId: item === 'super' ? 'bomb' : item, superBomb: item === 'super', takenBy: null };
+  });
+  for (let i = 0; i < m.state.players.length; i++) {
+    const id = m.state.turn?.playerId ?? m.state.players[i]!.id;
+    expect(m.pickCard(id, `k${m.state.players.findIndex((p) => p.id === id)}`)).toBe(true);
+  }
+}
+
+/** Skips picking and building, leaving the machine in PLAY_PHASE. */
+function toPlay(m: GameStateMachine): void {
+  while (m.state.phase === 'PARTY_BOX' || m.state.phase === 'BUILD_PHASE') m.tick(100);
+  expect(m.state.phase).toBe('PLAY_PHASE');
+}
+
+const base = (playerId: string, time: number) => ({ time, playerId, position: at(0, 0) });
+const stroke = (m: GameStateMachine, id: string, time = 0) => m.handlePhysicsEvent({ type: 'stroke', speed: 5, ...base(id, time) });
+const stop = (m: GameStateMachine, id: string, time = 0) => m.handlePhysicsEvent({ type: 'ball_stopped', ...base(id, time) });
+const goal = (m: GameStateMachine, id: string, time = 0, hasCoin = false) =>
+  m.handlePhysicsEvent({ type: 'goal', hasCoin, ...base(id, time) });
+const die = (m: GameStateMachine, id: string, time = 0, cause: 'void' | 'manual' = 'void') =>
+  m.handlePhysicsEvent({ type: 'ball_died', cause, ...base(id, time) });
+const respawn = (m: GameStateMachine, id: string) => m.handlePhysicsEvent({ type: 'ball_respawned', ...base(id, 0) });
+const touch = (m: GameStateMachine, id: string, ownerId: string, time: number) =>
+  m.handlePhysicsEvent({ type: 'trap_touched', trapUid: 'x', trapId: 'saw', ownerId, ...base(id, time) });
+const bump = (m: GameStateMachine, id: string, byPlayerId: string, time: number) =>
+  m.handlePhysicsEvent({ type: 'ball_bumped', byPlayerId, speed: 3, ...base(id, time) });
+const nearMiss = (m: GameStateMachine, id: string) =>
+  m.handlePhysicsEvent({ type: 'near_miss', cause: 'saw', ...base(id, 0) });
+const score = (m: GameStateMachine, id: string) => m.state.lastResult!.segments[id]!.map((s) => [s.reason, s.points]);
+const ofType = <T extends GameEvent['type']>(events: GameEvent[], type: T) =>
+  events.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
+
+const entry = (id: string, patch: Partial<RoundEntry> = {}): RoundEntry => ({
+  id, finished: false, finishOrder: null, strokes: 3, hasCoin: false, isComebackEligible: false,
+  nearMisses: 0, trapKills: 0, ramKills: 0, ...patch,
+});
+const points = (r: ReturnType<typeof scoreRound>, id: string, reason: ScoreReason) =>
+  r.segments[id]!.find((s) => s.reason === reason)?.points;
+
+describe('round scoring', () => {
+  it('pays every row of the table', () => {
+    const r = scoreRound([
+      entry('a', { finished: true, finishOrder: 0, strokes: 1, hasCoin: true, isComebackEligible: true,
+        trapKills: 2, ramKills: 1, nearMisses: 2 }),
+      entry('b', { finished: true, finishOrder: 1 }),
+      entry('c', { trapKills: 1, ramKills: 2, nearMisses: 1, hasCoin: true }),
+    ]);
+    expect(r.outcome).toBe('partial');
+    expect(Object.fromEntries(r.segments.a!.map((s) => [s.reason, s.points]))).toEqual({
+      goal: 100, holeInOne: 50, comeback: 60, coin: 45, first: 30, sniper: 25, trapKill: 40, ramKill: 15, nearMiss: 10,
+    });
+    expect(r.segments.b).toEqual([{ reason: 'goal', points: 100 }]);
+    expect(Object.fromEntries(r.segments.c!.map((s) => [s.reason, s.points]))).toEqual({
+      trapKill: 20, ramKill: 30, nearMiss: 5,
+    });
+  });
+
+  it('pays every tied sniper', () => {
+    const r = scoreRound([
+      entry('a', { finished: true, finishOrder: 0 }), entry('b', { finished: true, finishOrder: 1 }), entry('c'),
+    ]);
+    expect([points(r, 'a', 'sniper'), points(r, 'b', 'sniper'), points(r, 'c', 'sniper')]).toEqual([25, 25, undefined]);
+  });
+
+  it('pays nothing when everyone finished, except the coin', () => {
+    const r = scoreRound([
+      entry('a', { finished: true, finishOrder: 0, strokes: 1, trapKills: 3, nearMisses: 1 }),
+      entry('b', { finished: true, finishOrder: 1, hasCoin: true }),
+    ]);
+    expect(r.outcome).toBe('too_easy');
+    expect(r.segments).toEqual({ a: [], b: [{ reason: 'coin', points: 45 }] });
+  });
+
+  it('pays nothing when nobody finished', () => {
+    const r = scoreRound([entry('a', { trapKills: 2, ramKills: 1, nearMisses: 2 }), entry('b', { hasCoin: true })]);
+    expect(r).toEqual({ outcome: 'impassable', segments: { a: [], b: [] } });
+  });
+});
+
+describe('attribution', () => {
+  const victim = { id: 'a', lastTrapOwnerId: 'b', lastTrapTime: 10, lastBumpedByPlayerId: 'c', lastBumpedTime: 11 };
+
+  it('gives the more recent contact the credit inside 3.5 s', () => {
+    expect(attributeDeath(victim, 12)).toEqual({ playerId: 'c', kind: 'ramKill' });
+    expect(attributeDeath({ ...victim, lastTrapTime: 11.5 }, 12)).toEqual({ playerId: 'b', kind: 'trapKill' });
+    expect(attributeDeath(victim, 14.5)).toEqual({ playerId: 'c', kind: 'ramKill' });
+    expect(attributeDeath(victim, 14.6)).toBeNull();
+    expect(attributeDeath({ ...victim, lastBumpedByPlayerId: null }, 13.5)).toEqual({ playerId: 'b', kind: 'trapKill' });
+    expect(attributeDeath({ ...victim, lastBumpedByPlayerId: null }, 13.6)).toBeNull();
+  });
+
+  it('gives nothing for killing yourself', () => {
+    expect(attributeDeath({ ...victim, lastTrapOwnerId: 'a', lastTrapTime: 11.5 }, 12)).toBeNull();
+  });
+
+  it('counts strokes and credits from physics events', () => {
+    const m = start();
+    toPlay(m);
+    stroke(m, 'a');
+    m.handlePhysicsEvent({ type: 'coin_taken', trapUid: 'g', ...base('a', 1) });
+    touch(m, 'a', 'b', 1);
+    die(m, 'a', 2);
+    expect(P(m, 'a')).toMatchObject({ strokes: 2, hasCoin: false });
+    expect(P(m, 'b').stats.trapKills).toBe(1);
+    bump(m, 'a', 'c', 5);
+    die(m, 'a', 6);
+    expect(P(m, 'c').stats.ramKills).toBe(1);
+    die(m, 'a', 7);
+    expect(P(m, 'c').stats.ramKills).toBe(1);
+    touch(m, 'a', 'b', 8);
+    die(m, 'a', 8, 'manual');
+    expect(P(m, 'a').strokes).toBe(5);
+    expect(P(m, 'b').stats.trapKills).toBe(1);
+  });
+
+  it('caps near misses at two per round', () => {
+    const m = start();
+    toPlay(m);
+    for (let i = 0; i < 4; i++) nearMiss(m, 'a');
+    goal(m, 'b');
+    m.tick(100);
+    expect(score(m, 'a')).toEqual([['nearMiss', 10]]);
+    expect(ofType(m.drainEvents(), 'near_miss_credit')).toHaveLength(2);
+  });
+});
+
+describe('play phase', () => {
+  it('starts the hurry timer at the first goal without extending it', () => {
+    const m = start();
+    toPlay(m);
+    expect(m.state.timeLeft).toBe(50);
+    m.tick(5);
+    goal(m, 'a', 5);
+    expect([m.state.timeLeft, m.state.hurry]).toEqual([15, true]);
+    m.tick(8);
+    goal(m, 'b', 13);
+    expect(m.state.timeLeft).toBe(7);
+    m.tick(7);
+    expect(m.state.phase).toBe('SCORE_PHASE');
+    expect(ofType(m.drainEvents(), 'hurry')).toHaveLength(1);
+
+    const late = start();
+    toPlay(late);
+    late.tick(40);
+    goal(late, 'a', 40);
+    expect(late.state.timeLeft).toBe(10);
+  });
+
+  it('retires a player out of strokes only once the ball stops, so the last shot counts', () => {
+    const m = start(2);
+    toPlay(m);
+    for (let i = 0; i < 8; i++) {
+      expect(m.mayShoot('a')).toBe(true);
+      stroke(m, 'a');
+      if (i < 7) stop(m, 'a');
+    }
+    expect([P(m, 'a').retired, m.mayShoot('a')]).toEqual([false, false]);
+    goal(m, 'a');
+    expect(P(m, 'a').finished).toBe(true);
+
+    for (let i = 0; i < 8; i++) stroke(m, 'b');
+    expect(m.state.phase).toBe('PLAY_PHASE');
+    die(m, 'b');
+    expect(P(m, 'b').retired).toBe(false);
+    respawn(m, 'b');
+    expect(P(m, 'b').retired).toBe(true);
+    expect(m.state.phase).toBe('SCORE_PHASE');
+  });
+
+  it('flags comeback players at round start', () => {
+    const m = start(2);
+    toPlay(m);
+    stroke(m, 'a');
+    goal(m, 'a');
+    m.tick(100);
+    expect(P(m, 'b').isComebackEligible).toBe(false);
+    m.tick(7);
+    expect(P(m, 'a').score).toBe(100 + 50 + 30 + 25);
+    expect([P(m, 'a').isComebackEligible, P(m, 'b').isComebackEligible]).toEqual([false, true]);
+  });
+});
+
+describe('director', () => {
+  const deal = (seed: number, patch: Partial<Parameters<typeof dealCards>[1]> = {}) =>
+    dealCards(createRng(seed), { round: 4, impassableStreak: 0, tooEasyStreak: 0, hasTraps: true, ...patch });
+  const seeds = Array.from({ length: 40 }, (_, i) => i);
+
+  it('deals 5-6 cards and reacts to streaks', () => {
+    for (const s of seeds) {
+      expect([5, 6]).toContain(deal(s).length);
+      const once = deal(s, { impassableStreak: 1 });
+      expect(once.some((c) => c.trapId === 'bomb' && !c.superBomb)).toBe(true);
+      expect(once.some((c) => c.trapId === 'ramp')).toBe(true);
+      expect(deal(s, { impassableStreak: 2 }).some((c) => c.superBomb)).toBe(true);
+      expect(deal(s, { tooEasyStreak: 2 }).some((c) => c.trapId === 'gold_coin')).toBe(true);
+      expect(deal(s).some((c) => c.superBomb)).toBe(false);
+    }
+  });
+
+  it('weights the friendly set early and the hard set after two easy rounds', () => {
+    const input = { round: 1, impassableStreak: 0, tooEasyStreak: 0, hasTraps: true };
+    const late = { ...input, round: 3 };
+    expect(cardWeight('ramp', input)).toBeGreaterThan(cardWeight('ramp', late));
+    for (const id of ['saw', 'cannon', 'blackhole', 'windmill', 'fan', 'glue'] as TrapId[]) {
+      expect(cardWeight(id, { ...late, tooEasyStreak: 2 })).toBeGreaterThan(cardWeight(id, late));
+      expect(cardWeight(id, { ...late, tooEasyStreak: 1 })).toBe(cardWeight(id, late));
+    }
+  });
+
+  it('tracks the streaks across rounds', () => {
+    const m = start(2);
+    for (let round = 1; round <= 2; round++) {
+      toPlay(m);
+      m.tick(100);
+      expect(m.state.impassableStreak).toBe(round);
+      m.tick(7);
+    }
+    expect(m.state.cards.some((c) => c.superBomb)).toBe(true);
+    toPlay(m);
+    goal(m, 'a');
+    goal(m, 'b');
+    expect([m.state.impassableStreak, m.state.tooEasyStreak]).toEqual([0, 1]);
+  });
+});
+
+const trap = (uid: string, trapId: TrapId, cx: number, cz: number, patch: Partial<TrapState> = {}): TrapState => ({
+  uid, trapId, ownerId: 'a', cell: { cx, cz }, rot: 0, position: at(cx + 0.5, cz + 0.5), ...patch,
+});
+
+describe('building', () => {
+  const course = fakeCourse();
+  const err = (trapId: TrapId, cx: number, cz: number, rot: RotStep = 0, traps: TrapState[] = []) =>
+    placementError(course, traps, trapId, { cx, cz }, rot);
+
+  it('validates the whole footprint', () => {
+    expect(err('bumper', -2, 2)).toBeNull();
+    expect(err('bumper', 10, 0)).toBe('void');
+    expect(err('ramp', 9, -5)).toBe('void');
+    expect(err('bumper', -7, 0)).toBe('tee');
+    expect(err('bumper', 7, 0)).toBe('cup');
+    expect(err('bumper', 2, 4)).toBe('no_build_zone');
+    expect(err('ramp', 0, 4)).toBeNull();
+    expect(err('ramp', 1, 4)).toBe('no_build_zone');
+    expect(err('ice', -2, 6)).toBe('uneven');
+    expect(err('bumper', 0, 0, 0, [trap('s', 'saw', -1, 0)])).toBe('occupied');
+    expect(err('saw', -1, -1, 2, [trap('s', 'bumper', -1, 0)])).toBe('occupied');
+  });
+
+  it('allows 45 degree steps for 1x1 and 90 degree steps for larger objects', () => {
+    expect(err('bumper', -2, 2, 1)).toBeNull();
+    expect(err('ramp', -2, 2, 1)).toBe('bad_rotation');
+    expect(err('ice', -2, 2, 3)).toBe('bad_rotation');
+    expect(err('ramp', -2, 2, 2)).toBeNull();
+    expect([nextRotation('bumper', 7), nextRotation('ramp', 6), nextRotation('ramp', 0)]).toEqual([0, 0, 2]);
+  });
+
+  it('places through the machine and loses the item on timeout', () => {
+    const m = start(2);
+    expect(m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 0 }, rot: 0 })).toEqual({ ok: false, error: 'wrong_phase' });
+    build(m, {});
+    expect(m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 0 }, rot: 0 })).toEqual({ ok: true, needsSecond: false });
+    expect(m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 3 }, rot: 0 })).toEqual({ ok: false, error: 'no_item' });
+    expect(m.placeTrap({ playerId: 'b', cell: { cx: 0, cz: 0 }, rot: 0 })).toEqual({ ok: false, error: 'occupied' });
+    m.drainEvents();
+    m.tick(18);
+    expect(ofType(m.drainEvents(), 'item_lost')).toMatchObject([{ playerId: 'b', trapId: 'bumper' }]);
+    expect(m.state.phase).toBe('PLAY_PHASE');
+    expect(m.state.traps).toHaveLength(1);
+  });
+
+  it('places a portal pair in two calls', () => {
+    const m = start(2);
+    build(m, { a: 'portal' });
+    expect(m.placeTrap({ playerId: 'a', cell: { cx: -2, cz: 0 }, rot: 0 })).toEqual({ ok: true, needsSecond: true });
+    expect(m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 3 }, rot: 1 })).toEqual({ ok: true, needsSecond: false });
+    const [blue, orange] = m.state.traps;
+    expect([blue!.portalRole, orange!.portalRole]).toEqual(['blue', 'orange']);
+    expect(blue!.pairUid).toBe(orange!.pairUid);
+    expect(P(m, 'a').buildDone).toBe(true);
+  });
+
+  it('places the second portal automatically on timeout', () => {
+    const m = start(2);
+    build(m, { a: 'portal' });
+    m.placeTrap({ playerId: 'a', cell: { cx: -2, cz: 0 }, rot: 0 });
+    m.tick(18);
+    const [blue, orange] = m.state.traps;
+    expect(orange!.portalRole).toBe('orange');
+    const d = Math.hypot(orange!.position.x - blue!.position.x, orange!.position.z - blue!.position.z);
+    expect(d).toBeGreaterThanOrEqual(4);
+    expect(d).toBeLessThanOrEqual(6);
+    expect(placementError(course, [blue!], 'portal', orange!.cell, orange!.rot)).toBeNull();
+  });
+
+  it('removes the first portal when there is no exit', () => {
+    const blue = trap('p', 'portal', 0, 0, { pairUid: 'q', portalRole: 'blue' });
+    const nowhere = { ...course, getSurfaceHeightAt: (x: number, z: number) => (Math.hypot(x, z) < 2 ? 0 : null) };
+    expect(autoPortalExit(nowhere, [blue], blue, createRng(1))).toBeNull();
+
+    const m = new GameStateMachine();
+    m.startMatch(start(2).state.config, [profile('a'), profile('b')], nowhere);
+    build(m, { a: 'portal' });
+    expect(m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 0 }, rot: 0 }).ok).toBe(true);
+    m.drainEvents();
+    m.tick(18);
+    expect(m.state.traps).toEqual([]);
+    expect(ofType(m.drainEvents(), 'item_lost').map((e) => e.trapId)).toContain('portal');
+  });
+
+  it('bombs within the radius and takes both portal halves', () => {
+    const traps = [
+      trap('1', 'bumper', 0, 0), trap('2', 'saw', 2, 0), trap('3', 'fan', 4, 0),
+      trap('4', 'portal', 1, 1, { pairUid: 'q', portalRole: 'blue' }),
+      trap('5', 'portal', -8, 6, { pairUid: 'q', portalRole: 'orange' }),
+    ];
+    expect(bombTargets(traps, '1', 2.5)).toEqual(['1', '2', '4', '5']);
+    expect(bombTargets(traps, '1', 4.5)).toEqual(['1', '2', '3', '4', '5']);
+    expect(bombTargets(traps, 'nope', 4.5)).toEqual([]);
+
+    const m = start(2);
+    build(m, { b: 'super' });
+    m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 0 }, rot: 0 });
+    expect(m.placeTrap({ playerId: 'b', cell: { cx: 0, cz: 3 }, rot: 0 })).toEqual({ ok: false, error: 'bad_target' });
+    expect(m.detonate('b', 'nope')).toEqual({ ok: false, error: 'bad_target' });
+    m.drainEvents();
+    expect(m.detonate('b', m.state.traps[0]!.uid)).toEqual({ ok: true, needsSecond: false });
+    expect(m.state.traps).toEqual([]);
+    expect(ofType(m.drainEvents(), 'traps_destroyed')).toMatchObject([{ superBomb: true }]);
+    expect(m.state.phase).toBe('PLAY_PHASE');
+  });
+});
+
+describe('hot-seat', () => {
+  /** One full shot by whoever holds the turn. */
+  const shoot = (m: GameStateMachine): string => {
+    const id = m.state.turn!.playerId;
+    expect(m.mayShoot(id)).toBe(true);
+    stroke(m, id);
+    stop(m, id);
+    return id;
+  };
+
+  it('picks and places in turn, last on points first', () => {
+    const m = start(3, 'hotseat');
+    toPlay(m);
+    goal(m, 'a');
+    m.tick(1);
+    stroke(m, 'b');
+    goal(m, 'b');
+    for (let i = 0; i < 3; i++) shoot(m);
+    m.tick(7);
+    expect(m.state.turn!.order[0]).toBe('c');
+    expect(m.pickCard('a', m.state.cards[0]!.uid)).toBe(false);
+    build(m, {});
+    expect(m.state.phase).toBe('BUILD_PHASE');
+    expect(m.state.turn!.playerId).toBe('c');
+    expect(m.placeTrap({ playerId: 'b', cell: { cx: 0, cz: 0 }, rot: 0 })).toEqual({ ok: false, error: 'not_your_turn' });
+    m.tick(18);
+    expect(m.state.turn!.playerId).not.toBe('c');
+  });
+
+  it('gives each player one pick even when one times out', () => {
+    const m = start(3, 'hotseat');
+    m.tick(12);
+    expect(m.state.turn!.playerId).toBe('b');
+    m.pickCard('b', m.state.cards[0]!.uid);
+    m.pickCard('c', m.state.cards[1]!.uid);
+    expect(m.state.phase).toBe('BUILD_PHASE');
+    expect(m.state.turn!.playerId).toBe('b');
+  });
+
+  it('plays stroke by stroke, stopping the clock while a ball rolls', () => {
+    const m = start(3, 'hotseat');
+    toPlay(m);
+    expect([m.state.timeLeft, m.state.turn!.playerId, m.state.turn!.timeLeft]).toEqual([null, 'a', 20]);
+    stroke(m, 'a');
+    m.tick(3);
+    expect([m.state.turn!.playerId, m.state.turn!.timeLeft, m.mayShoot('a'), m.mayShoot('b')]).toEqual(['a', 20, false, false]);
+    stop(m, 'a');
+    expect(m.state.turn!.playerId).toBe('b');
+    m.tick(20);
+    expect([m.state.turn!.playerId, P(m, 'b').strokes]).toEqual(['c', 0]);
+    stroke(m, 'c');
+    m.tick(12);
+    expect(m.state.turn!.playerId).toBe('a');
+  });
+
+  it('allows three strokes after the first goal and awards first to the earliest turn', () => {
+    const m = start(3, 'hotseat');
+    toPlay(m);
+    stroke(m, 'a');
+    goal(m, 'a');
+    expect(m.state.turn!.playerId).toBe('b');
+    for (let i = 0; i < 6; i++) {
+      expect(m.state.phase).toBe('PLAY_PHASE');
+      shoot(m);
+    }
+    expect([P(m, 'b').strokes, P(m, 'c').strokes, P(m, 'b').retired]).toEqual([3, 3, true]);
+    expect(m.state.phase).toBe('SCORE_PHASE');
+    expect(score(m, 'a').map((s) => s[0])).toContain('first');
+  });
+});
+
+/** Plays one round that leaves c last, then levels a and b above the target. */
+function tied(mode: GameMode = 'solo'): GameStateMachine {
+  const m = start(3, mode, 1, 100);
+  toPlay(m);
+  goal(m, 'a');
+  goal(m, 'b');
+  if (mode === 'hotseat') {
+    for (let i = 0; i < 3; i++) {
+      stroke(m, 'c');
+      stop(m, 'c');
+    }
+  } else m.tick(100);
+  expect(m.state.phase).toBe('SCORE_PHASE');
+  P(m, 'a').score = 200;
+  P(m, 'b').score = 200;
+  m.tick(7);
+  expect(m.state.phase).toBe('TIEBREAKER');
+  return m;
+}
+
+describe('match end', () => {
+  it('sends only the tied leaders to the tiebreaker; first goal wins', () => {
+    const m = tied();
+    expect(m.state.tiebreakerIds).toEqual(['a', 'b']);
+    expect([m.mayShoot('a'), m.mayShoot('c'), m.state.timeLeft]).toEqual([true, false, 60]);
+    goal(m, 'c');
+    expect(m.state.phase).toBe('TIEBREAKER');
+    goal(m, 'b');
+    expect(m.state.phase).toBe('VICTORY');
+    expect(m.state.ranking).toEqual(['b', 'a', 'c']);
+  });
+
+  it('takes the ball closest to the cup on timeout', () => {
+    const before = tied();
+    before.setCupDistances({ a: 3, b: 1, c: 0 });
+    before.tick(60);
+    expect(before.state.ranking[0]).toBe('b');
+
+    const after = tied();
+    after.tick(60);
+    expect(after.state.phase).toBe('TIEBREAKER');
+    after.setCupDistances({ a: 1, b: 3 });
+    expect(after.state.ranking[0]).toBe('a');
+  });
+
+  it('runs a hot-seat tiebreaker by turns', () => {
+    const m = tied('hotseat');
+    expect([m.state.timeLeft, m.state.turn!.order]).toEqual([null, ['a', 'b']]);
+    stroke(m, 'a');
+    stop(m, 'a');
+    expect(m.state.turn!.playerId).toBe('b');
+    goal(m, 'b');
+    expect(m.state.ranking[0]).toBe('b');
+  });
+
+  it('goes straight to victory with awards, and rematch clears everything', () => {
+    const m = start(2, 'solo', 1, 100);
+    build(m, {});
+    m.placeTrap({ playerId: 'a', cell: { cx: 0, cz: 0 }, rot: 0 });
+    m.tick(18);
+    stroke(m, 'a');
+    bump(m, 'b', 'a', 1);
+    die(m, 'b', 2);
+    goal(m, 'a', 3);
+    m.tick(100);
+    m.tick(7);
+    expect(m.state.phase).toBe('VICTORY');
+    expect(m.state.ranking).toEqual(['a', 'b']);
+    expect(m.state.awards).toEqual({ sniper: 'a', rammer: 'a' });
+
+    m.rematch(9);
+    expect(m.state).toMatchObject({
+      phase: 'PARTY_BOX', round: 1, traps: [], impassableStreak: 0, tooEasyStreak: 0, lastResult: null,
+      ranking: [], awards: {}, tiebreakerIds: [],
+    });
+    for (const p of m.state.players) {
+      expect([p.score, p.strokes, ...Object.values(p.stats)]).toEqual(Array(9).fill(0));
+    }
+  });
+});
+
+describe('state', () => {
+  const run = (seed: number): string => {
+    const m = start(4, 'solo', seed);
+    const log: unknown[] = [m.state.cards];
+    for (let round = 0; round < 3; round++) {
+      build(m, { a: 'portal' });
+      m.placeTrap({ playerId: 'a', cell: { cx: -2, cz: -6 + round * 3 }, rot: 0 });
+      toPlay(m);
+      m.tick(100);
+      log.push(m.state.traps);
+      m.tick(7);
+      log.push(m.state.cards);
+    }
+    return JSON.stringify(log);
+  };
+
+  it('is deterministic by seed', () => {
+    expect(run(5)).toBe(run(5));
+    expect(run(5)).not.toBe(run(6));
+  });
+
+  it('is plain JSON and can be loaded by a guest', () => {
+    const m = start(3);
+    toPlay(m);
+    const copy = JSON.parse(JSON.stringify(m.state));
+    expect(copy).toEqual(m.state);
+    const guest = new GameStateMachine();
+    guest.loadState(copy);
+    expect(guest.state).toEqual(m.state);
+    expect(guest.mayShoot('a')).toBe(true);
+    m.replaceWithBot('b', 'troll');
+    expect(P(m, 'b')).toMatchObject({ bot: 'troll', connected: false });
+    m.toLobby();
+    expect([m.state.phase, m.state.players.length, m.state.traps.length]).toEqual(['LOBBY', 3, 0]);
+  });
+});
