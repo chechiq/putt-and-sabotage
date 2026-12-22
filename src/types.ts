@@ -72,7 +72,7 @@ export interface TrapSpec {
   lethal: boolean;
 }
 
-/** A placed object. Serialisable. A portal pair is two entries linked by `pairUid`. */
+/** A placed object. Serialisable. */
 export interface TrapState {
   uid: string;
   trapId: TrapId;
@@ -82,6 +82,7 @@ export interface TrapState {
   rot: RotStep;
   /** Footprint centre at surface height. */
   position: Vec3;
+  /** Portals: an id shared by both halves of the pair, not the uid of the other half. */
   pairUid?: string;
   portalRole?: 'blue' | 'orange';
 }
