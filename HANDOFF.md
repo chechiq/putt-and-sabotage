@@ -7,7 +7,7 @@ Process: `START_PROMPT.md`. Game: `SPEC.md`. Read both, then this file.
 Gate 1: the user ordered wave 2 without naming slider values, so `BALL` and `SHOT` keep the numbers from the spec.
 
 - Contracts for wave 2 are on `main` (`a19c8d9`): `CourseModel`, `setPodium`, `createBallIcon`, `UIIcons`, `GhostView.portalRole`.
-- Agents C, D, E were stopped before writing any file: `feat/assets`, `feat/render`, `feat/ui` hold no commits yet, only `npm ci` is done in their worktrees. E has a full `src/ui/` draft in its context only: resume that agent if the session is still alive, otherwise it is lost.
+- Agents C, D, E were stopped before writing any file: `feat/assets`, `feat/render`, `feat/ui` hold no commits. E has a full `src/ui/` draft in its context only: resume that agent if the session is still alive, otherwise it is lost.
 - C's plan: one vertex-coloured material with per-vertex roughness and glow, so a trap is 1-3 draw calls. D asks for the units of `pan` and `impact.strength`: settle them before the restart.
 - `src/core/GameEngine.ts` is the new headless match engine (rules + physics). It typechecks, but nothing uses it yet and it has no tests.
 - The sandbox moved to `src/debug/` (`sandbox.ts`, `SandboxEngine.ts`). `src/main.ts` still starts it. Plan: keep it in dev behind `?sandbox`.
@@ -48,12 +48,12 @@ Not checked: rules together with real physics and courses (the sandbox does not 
 
 - `feat/physics`, merged: `.claude/worktrees/agent-af078ea68ec5f6f54`
 - `feat/rules`, merged: `.claude/worktrees/agent-a982729761583f3d9`
-- `feat/assets` (C), empty: `.claude/worktrees/agent-a3fd1832de4ca9b30`
-- `feat/render` (D), empty: `.claude/worktrees/agent-a3ecf919101a18316`
-- `feat/ui` (E), empty: `.claude/worktrees/agent-a0f79c41ab7e09988`
+- `feat/assets` (C), empty: the worktree was removed automatically because nothing had changed
+- `feat/render` (D), empty: the worktree was removed automatically because nothing had changed
+- `feat/ui` (E), empty: the worktree was removed automatically because nothing had changed
 
 ## Next step
 
-1. Start C, D, E again in their existing worktrees and branches (models and effort from `START_PROMPT.md`), then merge with `--no-ff`.
+1. Start C, D, E again in new worktrees on the existing empty branches, first `git merge --ff-only main` (models and effort from `START_PROMPT.md`), then merge with `--no-ff`.
 2. Lead: a hot-seat match test on `GameEngine` with real physics, then the client (input, camera, UI, settings in `localStorage`) and the new `main.ts`.
 3. Solo and online stay switched off in the lobby until wave 3. Then GATE 2.
