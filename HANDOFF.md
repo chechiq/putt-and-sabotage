@@ -2,14 +2,20 @@
 
 Process: `START_PROMPT.md`. Game: `SPEC.md`. Read both, then this file.
 
-## State: GATE 1, waiting for the user's verdict on how the ball feels
+## State: WAVE 2 started, paused at the user's request
 
-Waves 0 and 1 are done and merged into `main`. No visuals until the user approves the feel.
+Gate 1: the user ordered wave 2 without naming slider values, so `BALL` and `SHOT` keep the numbers from the spec.
+
+- Contracts for wave 2 are on `main` (`a19c8d9`): `CourseModel`, `setPodium`, `createBallIcon`, `UIIcons`, `GhostView.portalRole`.
+- Agents C, D, E were stopped midway. Their work is in `feat/assets`, `feat/render`, `feat/ui` (worktrees below).
+- `src/core/GameEngine.ts` is the new headless match engine (rules + physics). It typechecks, but nothing uses it yet and it has no tests.
+- The sandbox moved to `src/debug/` (`sandbox.ts`, `SandboxEngine.ts`). `src/main.ts` still starts it. Plan: keep it in dev behind `?sandbox`.
+
+Waves 0 and 1 are done and merged into `main`:
 
 - `src/types.ts`, `src/constants.ts`, `src/core/shared.ts`: contracts, numbers, RNG and grid helpers (lead).
 - `src/physics/`, `src/traps/`, `src/core/CourseDefinitions.ts`: agent A. 61 tests.
 - `src/core/{GameStateMachine,Scoring,PartyBox,BuildGrid}.ts`: agent B. 31 tests.
-- `src/core/GameEngine.ts`, `src/main.ts`, `src/debug/`: Gate 1 sandbox (lead). `src/debug/` goes away in wave 2.
 - `npm run dev` opens the sandbox. In dev mode `window.game = { engine, physics, view }`.
 
 Checked in the browser: no console errors, 3 courses, all 12 placeable objects, goals, ball-to-ball hits, a shot and a hop by real input, dragging over the panel does not shoot.
@@ -41,8 +47,12 @@ Not checked: rules together with real physics and courses (the sandbox does not 
 
 - `feat/physics`, merged: `.claude/worktrees/agent-af078ea68ec5f6f54`
 - `feat/rules`, merged: `.claude/worktrees/agent-a982729761583f3d9`
+- `feat/assets` (C), unfinished: `.claude/worktrees/agent-a3fd1832de4ca9b30`
+- `feat/render` (D), unfinished: `.claude/worktrees/agent-a3ecf919101a18316`
+- `feat/ui` (E), unfinished: `.claude/worktrees/agent-a0f79c41ab7e09988`
 
 ## Next step
 
-1. Take the slider values from the user and put them into `BALL` and `SHOT` in `src/constants.ts`; rerun the tests.
-2. After approval start WAVE 2: agents C, D, E in parallel, then replace the sandbox with the lobby, HUD and hot-seat.
+1. Let C, D, E finish in their existing worktrees and branches (models and effort from `START_PROMPT.md`), then merge with `--no-ff`.
+2. Lead: a hot-seat match test on `GameEngine` with real physics, then the client (input, camera, UI, settings in `localStorage`) and the new `main.ts`.
+3. Solo and online stay switched off in the lobby until wave 3. Then GATE 2.

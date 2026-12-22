@@ -1,117 +1,156 @@
 /**
- * Headless orchestration of the simulation. No Three.js, no DOM.
- * Gate 1 scope: a single-player sandbox. The match loop on top of IGameStateMachine arrives with wave 2.
+ * Runs a match: connects the rules with the physics. No Three.js, no DOM, so whole matches run in tests.
+ * Every player action, local or not, goes through `act`.
  */
-import { BALL, TRAPS } from '../constants';
-import type { Cell, CourseDefinition, IPhysicsWorld, PhysicsEvent, PlaceError, PlayerId, RotStep, TrapId, TrapState, Vec2, Vec3 } from '../types';
-import { placementError, trapPosition } from './BuildGrid';
-import { dist2D } from './shared';
+import { PHYSICS, TIMERS } from '../constants';
+import type {
+  GameEvent, IPhysicsWorld, MatchConfig, MatchState, PhysicsEvent, PlaceError, PlayerAction, PlayerId, PlayerProfile,
+  TauntId, TrapState, Vec3,
+} from '../types';
+import { COURSES } from './CourseDefinitions';
+import { GameStateMachine } from './GameStateMachine';
+import { clamp } from './shared';
 
-export const SANDBOX_PLAYER: PlayerId = 'p1';
-export const SANDBOX_DUMMY: PlayerId = 'dummy';
+export interface EngineOutput {
+  game: GameEvent[];
+  physics: PhysicsEvent[];
+  taunts: { playerId: PlayerId; tauntId: TauntId }[];
+}
+
+export type ActionResult = { ok: true } | { ok: false; error: PlaceError | null };
+
+const OK: ActionResult = { ok: true };
+const REFUSED: ActionResult = { ok: false, error: null };
+/** A ball with no known position loses the tiebreaker to any other ball, but still counts. */
+const FAR = 1e6;
 
 export class GameEngine {
-  traps: TrapState[] = [];
-  strokes = 0;
-  finished = false;
-  private trapCounter = 0;
-  /** Blue portal waiting for its orange half. */
-  private pendingPortal: TrapState | null = null;
+  readonly rules = new GameStateMachine();
+  private taunts: EngineOutput['taunts'] = [];
+  /** Seconds until the next taunt per player. */
+  private readonly tauntWait = new Map<PlayerId, number>();
 
-  constructor(readonly physics: IPhysicsWorld, public course: CourseDefinition) {
-    physics.loadCourse(course);
-    this.restart();
-  }
+  constructor(readonly physics: IPhysicsWorld) {}
 
-  loadCourse(course: CourseDefinition): void {
-    this.course = course;
-    this.traps = [];
-    this.pendingPortal = null;
+  get state(): MatchState { return this.rules.state; }
+
+  startMatch(config: MatchConfig, players: readonly PlayerProfile[]): void {
+    const course = COURSES[config.courseId];
     this.physics.loadCourse(course);
-    this.restart();
+    this.physics.setHopEnabled(config.hopEnabled);
+    this.tauntWait.clear();
+    this.rules.startMatch(config, players, course);
   }
 
-  /** Back to the tee; placed objects stay. */
-  restart(): void {
-    this.strokes = 0;
-    this.finished = false;
+  rematch(seed: number): void {
+    // Reloading frees the old Rapier world.
+    this.physics.loadCourse(COURSES[this.state.config.courseId]);
+    this.tauntWait.clear();
+    this.rules.rematch(seed);
+  }
+
+  toLobby(): void {
+    this.rules.toLobby();
     this.physics.resetRound();
-    this.physics.setTraps(this.activeTraps());
-    this.physics.addBall(SANDBOX_PLAYER);
-  }
-
-  update(dt: number): PhysicsEvent[] {
-    const events = this.physics.update(dt);
-    for (const e of events) {
-      if (!('playerId' in e) || e.playerId !== SANDBOX_PLAYER) continue;
-      if (e.type === 'stroke' || e.type === 'ball_died') this.strokes++;
-      else if (e.type === 'goal') this.finished = true;
-    }
-    return events;
-  }
-
-  shoot(dir: Vec2, speed: number): boolean {
-    return !this.finished && this.physics.shoot(SANDBOX_PLAYER, dir, speed);
-  }
-
-  /** A second ball next to the player's, to feel ball-to-ball hits. */
-  addDummy(): boolean {
-    const ball = this.physics.getBall(SANDBOX_PLAYER);
-    if (!ball || ball.mode !== 'active') return false;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const x = ball.position.x + Math.cos(a) * 1.6;
-      const z = ball.position.z + Math.sin(a) * 1.6;
-      const y = this.course.getSurfaceHeightAt(x, z);
-      if (y === null || Math.abs(y - (ball.position.y - BALL.radius)) > 0.1) continue;
-      this.physics.removeBall(SANDBOX_DUMMY);
-      this.physics.addBall(SANDBOX_DUMMY, { x, y: y + BALL.radius, z });
-      return true;
-    }
-    return false;
-  }
-
-  checkPlacement(trapId: TrapId, cell: Cell, rot: RotStep): PlaceError | null {
-    return placementError(this.course, this.traps, trapId, cell, rot);
-  }
-
-  /** Debug placement: unlimited items. */
-  place(trapId: TrapId, cell: Cell, rot: RotStep): PlaceError | null {
-    const error = this.checkPlacement(trapId, cell, rot);
-    if (error) return error;
-    const trap: TrapState = {
-      uid: `t${++this.trapCounter}`, trapId, ownerId: SANDBOX_DUMMY, cell, rot,
-      position: trapPosition(this.course, trapId, cell, rot),
-    };
-    if (trapId === 'portal') {
-      trap.portalRole = this.pendingPortal ? 'orange' : 'blue';
-      trap.pairUid = this.pendingPortal?.pairUid ?? `pair-${trap.uid}`;
-      this.pendingPortal = this.pendingPortal ? null : trap;
-    }
-    this.traps.push(trap);
-    this.physics.setTraps(this.activeTraps());
-    return null;
-  }
-
-  detonate(point: Vec3, superBomb: boolean): number {
-    const radius = superBomb ? TRAPS.bomb.superRadius : TRAPS.bomb.radius;
-    const hit = this.traps.filter((t) => dist2D(t.position, point) <= radius);
-    const pairs = new Set(hit.map((t) => t.pairUid).filter((p) => p !== undefined));
-    const before = this.traps.length;
-    this.traps = this.traps.filter((t) => !hit.includes(t) && !(t.pairUid !== undefined && pairs.has(t.pairUid)));
-    if (this.pendingPortal && !this.traps.includes(this.pendingPortal)) this.pendingPortal = null;
-    this.physics.setTraps(this.activeTraps());
-    return before - this.traps.length;
-  }
-
-  clearTraps(): void {
-    this.traps = [];
-    this.pendingPortal = null;
     this.physics.setTraps([]);
   }
 
-  /** A lone portal half does nothing until its pair is placed. */
-  private activeTraps(): TrapState[] {
-    return this.traps.filter((t) => t !== this.pendingPortal);
+  act(action: PlayerAction): ActionResult {
+    const { rules, physics } = this;
+    const id = action.playerId;
+    switch (action.type) {
+      case 'pick': return rules.pickCard(id, action.cardUid) ? OK : REFUSED;
+      case 'place': {
+        const result = rules.placeTrap(action);
+        return result.ok ? OK : result;
+      }
+      case 'detonate': {
+        const result = rules.detonate(id, action.trapUid);
+        return result.ok ? OK : result;
+      }
+      case 'shoot': return rules.mayShoot(id) && physics.shoot(id, action.dir, action.speed) ? OK : REFUSED;
+      case 'hop': return this.controlsBall(id) && physics.hop(id) ? OK : REFUSED;
+      case 'respawn': return this.controlsBall(id) && physics.requestRespawn(id) ? OK : REFUSED;
+      case 'taunt':
+        if ((this.tauntWait.get(id) ?? 0) > 0) return REFUSED;
+        this.tauntWait.set(id, TIMERS.tauntCooldown);
+        this.taunts.push({ playerId: id, tauntId: action.tauntId });
+        return OK;
+      // Ghosts are only drawn; the client and the network handle them.
+      case 'ghost': return OK;
+    }
+  }
+
+  /** In play, still in the round, and it is this player's turn in hot-seat. */
+  controlsBall(id: PlayerId): boolean {
+    const s = this.state;
+    if (s.phase !== 'PLAY_PHASE' && s.phase !== 'TIEBREAKER') return false;
+    if (s.phase === 'TIEBREAKER' && !s.tiebreakerIds.includes(id)) return false;
+    const p = s.players.find((q) => q.id === id);
+    return p !== undefined && !p.finished && !p.retired && (!s.turn || s.turn.playerId === id);
+  }
+
+  /** May the player release a shot right now? */
+  canShoot(id: PlayerId): boolean {
+    return this.rules.mayShoot(id) && this.physics.canShoot(id);
+  }
+
+  update(frameDelta: number): EngineOutput {
+    const game: GameEvent[] = [];
+    const physics: PhysicsEvent[] = [];
+    if (this.state.phase !== 'LOBBY') {
+      // Starting a match or placing a trap may already have changed the phase.
+      this.drain(game);
+      const dt = clamp(frameDelta, 0, PHYSICS.maxFrameDelta);
+      for (const event of this.physics.update(dt)) {
+        physics.push(event);
+        this.rules.handlePhysicsEvent(event);
+      }
+      if (this.state.phase === 'TIEBREAKER') this.rules.setCupDistances(this.cupDistances());
+      this.rules.tick(dt);
+      for (const [id, wait] of this.tauntWait) this.tauntWait.set(id, Math.max(0, wait - dt));
+    }
+    this.drain(game);
+    return { game, physics, taunts: this.taunts.splice(0) };
+  }
+
+  private drain(into: GameEvent[]): void {
+    for (const event of this.rules.drainEvents()) {
+      into.push(event);
+      if (event.type === 'phase_changed') this.enterPhase(event.phase);
+      else if (event.type === 'trap_placed' || event.type === 'traps_destroyed' || event.type === 'item_lost') this.syncTraps();
+    }
+  }
+
+  private enterPhase(phase: MatchState['phase']): void {
+    if (phase === 'PARTY_BOX') {
+      this.physics.resetRound();
+      this.syncTraps();
+    } else if (phase === 'PLAY_PHASE' || phase === 'TIEBREAKER') {
+      this.physics.resetRound();
+      this.syncTraps();
+      for (const p of this.state.players) {
+        if (phase === 'PLAY_PHASE' || this.state.tiebreakerIds.includes(p.id)) this.physics.addBall(p.id);
+      }
+    }
+  }
+
+  /** A portal without its second half does nothing yet. */
+  private syncTraps(): void {
+    const { traps } = this.state;
+    const complete = (t: TrapState): boolean =>
+      t.trapId !== 'portal' || traps.some((o) => o !== t && o.pairUid === t.pairUid);
+    this.physics.setTraps(traps.filter(complete));
+  }
+
+  private cupDistances(): Record<PlayerId, number> {
+    const { cup } = COURSES[this.state.config.courseId];
+    const distance = (p: Vec3): number => Math.hypot(p.x - cup.x, p.y - cup.y, p.z - cup.z);
+    const result: Record<PlayerId, number> = {};
+    for (const id of this.state.tiebreakerIds) {
+      const ball = this.physics.getBall(id);
+      result[id] = ball ? distance(ball.mode === 'dead' ? ball.lastSafePosition : ball.position) : FAR;
+    }
+    return result;
   }
 }

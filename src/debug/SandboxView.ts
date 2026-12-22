@@ -1,4 +1,4 @@
-/** Gate 1 view: plain primitives sized from TRAP_SPECS. Replaced by src/render and src/assets in wave 2. */
+/** Sandbox view: plain primitives sized from TRAP_SPECS. Dev only. */
 import * as THREE from 'three';
 import { BALL, COURSE, CUP, TRAPS, TRAP_SPECS } from '../constants';
 import { clamp, footprintCenter, yawOf } from '../core/shared';
