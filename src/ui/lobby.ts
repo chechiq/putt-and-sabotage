@@ -7,7 +7,7 @@ export const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&l
 export const button = (action: string, label: string, cls = '', title = '', disabled = false) =>
   `<button class="ui-interactive ${cls}" data-action="${esc(action)}" type="button" ${title ? `title="${esc(title)}" aria-label="${esc(title)}"` : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
 export type Profile = Settings['profile'];
-export type Dialog = 'profile' | 'rules' | 'hotseat' | 'settings' | 'net' | 'join' | 'exit' | 'help';
+export type Dialog = 'profile' | 'rules' | 'settings' | 'net' | 'join' | 'exit' | 'help';
 
 const tags = { meadow: 'Изгиб', islands: 'Узкий мост', bastion: 'Два уровня' };
 const hats: Record<HatId, string> = {
@@ -33,8 +33,7 @@ export function lobby(view: LobbyView, settings: Settings, icons: UIIcons) {
       ${button('leave', 'Покинуть комнату', 'quiet')}`
     : `
       ${button('start_solo', `${icon('play')} Играть соло <span>(с ботами)</span>`, 'large yellow')}
-      ${button('hotseat', icon('people') + ' Хот-сит (1 ПК)', 'large cyan')}
-      <div class="row network">${button('create_room', icon('plus') + ' Создать комнату', 'blue')}
+      <div class="row network">${button('create_room', icon('plus') + ' Создать комнату', 'cyan')}
       ${button('join', icon('join') + ' Войти по коду', 'blue')}</div>`;
   return `<div class="home">
     ${logo}
@@ -65,10 +64,10 @@ const slider = (name: string, value: number, label: string) =>
 const options = (key: string, list: readonly string[], active: string, labels: string[], cls = '') =>
   `<div class="row options ${cls}">${list.map((opt, i) => button(key + ':' + opt, labels[i]!, opt === active ? 'selected' : '')).join('')}</div>`;
 
-export function modal(dialog: Dialog, settings: Settings, guests: Profile[], icons: UIIcons, netDisabled: boolean) {
+export function modal(dialog: Dialog, settings: Settings, icons: UIIcons, netDisabled: boolean) {
   const { config, profile: p, quality, volumeMaster, volumeEffects, volumeMusic, net } = settings;
   const title: Record<Dialog, string> = {
-    rules: 'Правила матча', profile: 'Мой мяч', settings: 'Настройки', hotseat: 'Хот-сит', net: 'Настройки сети',
+    rules: 'Правила матча', profile: 'Мой мяч', settings: 'Настройки', net: 'Настройки сети',
     join: 'Войти по коду', help: 'Как играть', exit: 'Покинуть матч?',
   };
   let body: string;
@@ -114,12 +113,6 @@ export function modal(dialog: Dialog, settings: Settings, guests: Profile[], ico
     case 'join':
       body = field('code', '', 'Код комнаты', 'text', 'minlength="4" maxlength="4" placeholder="ABCD" required autocomplete="off"');
       submit = 'Войти';
-      break;
-    case 'hotseat':
-      body = `<h3>Игроков за одним компьютером</h3>
-        ${options('count', ['2', '3', '4'], String(guests.length), ['2', '3', '4'])}
-        ${guests.map((g, i) => `<div class="row seat">${ball(icons,g)}${field('seat' + i, g.name, 'Игрок ' + (i + 1), 'text', 'maxlength="16" required')}</div>`).join('')}`;
-      submit = 'Начать матч';
       break;
     case 'exit':
       body = '<p>Текущая игра завершится для тебя. Если ты создал комнату, она закроется для всех.</p>';
