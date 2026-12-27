@@ -53,8 +53,24 @@ export class GameEngine {
     this.rules.toLobby();
     this.rules.drainEvents();
     this.taunts.length = 0;
-    this.physics.resetRound();
-    this.physics.setTraps([]);
+    this.physics.dispose();
+  }
+
+  /** Guest prediction uses identical geometry, but never advances the rules. */
+  receiveMatch(state: MatchState): void {
+    const previous = this.state;
+    const fresh = previous.config.seed !== state.config.seed || previous.phase === 'LOBBY';
+    const newPhase = fresh || previous.phase !== state.phase || previous.round !== state.round;
+    this.rules.loadState(state);
+    if (fresh) {
+      const course = COURSES[state.config.courseId];
+      this.physics.loadCourse(course);
+      this.physics.setHopEnabled(state.config.hopEnabled);
+    }
+    if (newPhase) this.enterPhase(state.phase);
+    if (state.phase === 'BUILD_PHASE' && (newPhase ||
+      previous.traps.length !== state.traps.length ||
+      previous.traps.some((t,i) => t.uid !== state.traps[i]?.uid))) this.syncTraps();
   }
 
   act(action: PlayerAction): ActionResult {

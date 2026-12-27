@@ -934,7 +934,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   }
 
   getSurfaceHeightAt(x: number, z: number): number | null {
-    return this.course?.getSurfaceHeightAt(x, z) ?? null;
+    return this.terrain?.groundHeight(x, z) ?? null;
   }
 
   raycastAimPreview(origin: Vec3, dir: Vec2, power: number, maxBounces: number): AimPreview {

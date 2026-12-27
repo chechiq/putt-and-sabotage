@@ -171,8 +171,15 @@ export class BuildOverlay {
     const mid = a.clone().lerp(b, .5);
     mid.y += 1.2 + a.distanceTo(b)*.23;
     const path = new T.QuadraticBezierCurve3(a, mid, b);
-    this.link.geometry.setFromPoints(path.getPoints(48));
-    this.link.computeLineDistances();
+    const points = path.getPoints(48);
+    this.link.geometry.setFromPoints(points);
+    const attr = this.link.geometry.getAttribute('lineDistance');
+    if (!attr) this.link.computeLineDistances();
+    else {
+      let total = 0;
+      for (let i=1; i<points.length; i++) attr.setX(i, total += points[i].distanceTo(points[i-1]));
+      attr.needsUpdate = true;
+    }
   }
 
   dispose(): void { release(this.root); }
