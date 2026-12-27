@@ -1,0 +1,39 @@
+#putt-ui {
+  --ink:#142e50; --line:#173456; --paper:#fffaf0;
+  position:absolute; inset:0; overflow:hidden; pointer-events:none; user-select:none;
+  color:var(--ink); font:800 clamp(13px,1.18vw,22px)/1.2 'Nunito',sans-serif;
+}
+#putt-ui *, #putt-ui *::before, #putt-ui *::after {box-sizing:border-box}
+#putt-ui .ui-interactive {pointer-events:auto}
+#putt-ui .symbol {width:1.28em;height:1.28em;flex:none}
+#putt-ui .ball {width:3.3em;height:3.3em;object-fit:contain;flex:none}
+#putt-ui .row, #putt-ui header, #putt-ui button, #putt-ui h2 {display:flex;align-items:center;justify-content:center;gap:.45em}
+#putt-ui h1,#putt-ui h2,#putt-ui h3,#putt-ui p {margin:0}
+#putt-ui header {justify-content:space-between}
+#putt-ui h2 {font:400 1.65em 'Russo One',sans-serif;gap:.24em}
+#putt-ui h2 .symbol {color:#f35a43;width:1em;height:1em}
+#putt-ui small {font-size:.84em;font-weight:800}
+#putt-ui strong,#putt-ui b {font-weight:1000}
+#putt-ui button,#putt-ui input {font:inherit;color:inherit}
+#putt-ui button,#putt-ui .sheet,#putt-ui .panel {
+  border:3px solid var(--line);border-radius:1em;background:var(--paper);
+  box-shadow:inset 0 -.22em #eddac0,inset 0 .18em #fff,0 .22em var(--line),0 .48em .5em #12304526;
+}
+#putt-ui button {
+  padding:.55em .78em;cursor:pointer;line-height:1.17;font-weight:1000;
+  transition:transform .13s,filter .13s;outline-offset:3px;touch-action:manipulation;
+}
+#putt-ui button:not(:disabled):hover {transform:translateY(-.13em);filter:brightness(1.05) saturate(1.09)}
+#putt-ui button:not(:disabled):active {transform:translateY(.16em);filter:brightness(.96)}
+#putt-ui button:disabled {cursor:default}
+#putt-ui button:focus-visible {outline:3px solid #fe7736}
+#putt-ui .square {width:3.15em;height:3.15em;flex:none;padding:0;border-radius:1.2em}
+#putt-ui .square .symbol {width:1.58em;height:1.58em}
+#putt-ui .sheet {border-width:4px;padding:1.28em 1.28em 1.64em;border-radius:1.9em;box-shadow:inset 0 -.45em #efdcbc,inset 0 .2em white,0 .32em var(--line),0 .8em 1.3em #162e5744}
+#putt-ui .large {width:100%;font-size:1.5em;padding:.6em;border-radius:.75em}
+#putt-ui .yellow {background:linear-gradient(#ffe658,#ffbf1e);box-shadow:inset 0 3px #fff395,inset 0 -.25em #ee8b12,0 .18em var(--line),0 .45em .5em #77390c26}
+#putt-ui .yellow span {font-size:.7em}
+#putt-ui .cyan,#putt-ui .blue {color:white;text-shadow:0 2px #212f6040}
+#putt-ui .cyan {background:linear-gradient(#20c7b1,#11a494);box-shadow:inset 0 3px #6fecd8,inset 0 -.27em #09857d,0 .2em var(--line)}
+#putt-ui .blue {background:linear-gradient(#489fff,#2875df);box-shadow:inset 0 3px #92d3ff,inset 0 -.27em #1a5dba,0 .2em var(--line)}
+
