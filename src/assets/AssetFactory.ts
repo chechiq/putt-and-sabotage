@@ -154,6 +154,19 @@ export class AssetFactory implements IAssetFactory {
       [profile.color,profile.pattern,profile.hatId].join(':'),()=>this.createBall(profile),.31,.28);
   }
 
+  /** Called after scene instances have been detached. Keep only the persistent
+   * lobby props and the bounded PNG cache between matches. */
+  releaseMatch() {
+    for (const [key,source] of this.templates) {
+      if (key==='sky' || key==='crate' || key.startsWith('flag:')) continue;
+      release(source);
+      this.templates.delete(key);
+    }
+    this.maps.dimples.dispose();
+    this.maps.hazard.dispose();
+    this.sphere.dispose();
+  }
+
   dispose() {
     this.studio?.dispose();
     this.studio=undefined;

@@ -105,7 +105,9 @@ export function percussion(ctx:BaseAudioContext) {
 
 export function noise(ctx:BaseAudioContext,seconds:number,mode:'park'|'roll'|'impulse') {
   const rng=createRng(346);
-  const buffer=ctx.createBuffer(mode==='roll'?1:2,Math.round(seconds*RATE),RATE);
+  // Unlike AudioBufferSourceNode, ConvolverNode cannot resample its impulse.
+  const sampleRate=mode==='impulse'?ctx.sampleRate:RATE;
+  const buffer=ctx.createBuffer(mode==='roll'?1:2,Math.round(seconds*sampleRate),sampleRate);
   for(let k=0;k<buffer.numberOfChannels;k++) {
     const samples=buffer.getChannelData(k);
     let low=0;

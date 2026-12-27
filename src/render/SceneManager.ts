@@ -88,6 +88,10 @@ export class SceneManager implements ISceneManager {
   private readonly ghosts = new Map<string,Ghost>();
   private readonly pucks: T.Object3D[] = [];
   private readonly podium = new T.Group();
+  private readonly facing = new T.Mesh(new T.ShapeGeometry(new T.Shape([
+    new T.Vector2(-.35,.24),new T.Vector2(-.06,.24),new T.Vector2(.29,0),
+    new T.Vector2(-.06,-.24),new T.Vector2(-.35,-.24),new T.Vector2(.01,0)
+  ])).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0x102e52,depthTest:false,toneMapped:false,transparent:true}));
   private readonly winners: BallModel[] = [];
   private time = 0;
   private hitStop = 0;
@@ -105,7 +109,7 @@ export class SceneManager implements ISceneManager {
     renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
     container.append(renderer.domElement);
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = .92;
     renderer.shadowMap.type = T.PCFShadowMap;
     const room = new RoomEnvironment();
     const pmrem = new T.PMREMGenerator(renderer);
@@ -125,6 +129,9 @@ export class SceneManager implements ISceneManager {
     this.fx = new ParticleSystem(container);
     this.sky = assets.createSky();
     this.flag = assets.createFlag('#ff3845');
+    this.facing.visible=false;
+    this.facing.renderOrder=10;
+    this.scene.add(this.facing);
     this.scene.add(this.sky, this.sun, this.flag, new T.HemisphereLight(0xe9f9ff,0xffd5a5,1.25),
       this.clouds, this.aim.root, this.fx.root, this.podium);
     if ('createCrate' in assets && typeof assets.createCrate === 'function') {
@@ -137,6 +144,8 @@ export class SceneManager implements ISceneManager {
   }
 
   loadCourse(course: CourseDefinition): void {
+    this.setPlayers([]);
+    for (const puck of this.pucks.splice(0)) puck.removeFromParent();
     this.setTraps([]);
     this.setGhosts([]);
     this.setPodium(null);
@@ -214,6 +223,7 @@ export class SceneManager implements ISceneManager {
   }
 
   setGhosts(ghosts: readonly GhostView[]): void {
+    this.facing.visible=false;
     for (const [id,g] of this.ghosts) {
       if (ghosts.some(v=>v.playerId===id && g.key===v.trapId+v.portalRole)) continue;
       this.clearGhost(g);
@@ -248,6 +258,12 @@ export class SceneManager implements ISceneManager {
       g.model.root.rotation.y = yawOf(v.rot);
       if (v.valid!==null) {
         focus = pos;
+        if (['boost','ramp','portal','fan','cannon'].includes(v.trapId)) {
+          this.facing.visible=true;
+          this.facing.position.copy(pos);
+          this.facing.position.y+=.16;
+          this.facing.rotation.y=yawOf(v.rot);
+        }
         if (v.portalRole==='orange') {
           for (const {state} of this.placed.values()) {
             if (state.ownerId===v.playerId && state.portalRole==='blue') entry = state.position;
@@ -452,6 +468,7 @@ export class SceneManager implements ISceneManager {
     this.time += dt;
     if (this.phase!==phase) {
       this.phase = phase;
+      if (phase==='SCORE_PHASE'||phase==='VICTORY'||phase==='PARTY_BOX') this.fx.reset();
       if (phase==='PARTY_BOX' || phase==='PLAY_PHASE' || phase==='TIEBREAKER') {
         for (const uid of this.placed.keys()) this.hideCoin(uid,false);
       }
@@ -470,6 +487,9 @@ export class SceneManager implements ISceneManager {
     const t = this.time;
     this.camera.update(frame,t,w/h);
     const camera = this.camera.camera;
+    const focus = phase==='PLAY_PHASE'||phase==='TIEBREAKER'
+      ? frame.balls.find(b=>b.playerId===this.camera.target)?.position : undefined;
+    this.island?.root.userData.clearView(camera.position,focus);
     this.sky.position.copy(camera.position);
     this.clouds.rotation.y = .012*t;
     this.island?.update(t);
@@ -515,6 +535,7 @@ export class SceneManager implements ISceneManager {
     this.fx.dispose();
     this.aim.dispose();
     release(this.clouds);
+    release(this.facing);
     this.red.dispose();
     this.environment.dispose();
     this.sun.shadow.dispose();

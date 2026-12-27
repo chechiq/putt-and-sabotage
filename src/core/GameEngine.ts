@@ -120,7 +120,9 @@ export class GameEngine {
       // Starting a match or placing a trap may already have changed the phase.
       this.drain(game);
       const dt = clamp(frameDelta, 0, PHYSICS.maxFrameDelta);
-      for (const event of this.physics.update(dt)) {
+      const running = this.state.phase === 'PLAY_PHASE' || this.state.phase === 'TIEBREAKER';
+      if (!running) this.physics.setRoundTime(this.physics.roundTime + dt);
+      for (const event of running ? this.physics.update(dt) : []) {
         physics.push(event);
         this.rules.handlePhysicsEvent(event);
       }

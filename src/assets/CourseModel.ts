@@ -177,6 +177,7 @@ function distribute(root:T.Group, geo:T.BufferGeometry, mat:T.Material, location
   const copies = add(root,new T.InstancedMesh(geo,mat,locations.length));
   copies.castShadow=copies.receiveShadow=true;
   locations.forEach((m,i)=>copies.setMatrixAt(i,m));
+  return copies;
 }
 
 function forest(course:CourseDefinition,root:T.Group,rng:Rng) {
@@ -223,7 +224,27 @@ function forest(course:CourseDefinition,root:T.Group,rng:Rng) {
   const mat=paint(.8,0);
   clumps.attach(root,mat);
   const foliage = [0x12916c,0x3aa948,0x03877b];
-  pineTrees.forEach((group,i)=>distribute(root,pine(foliage[i]),mat,group));
+  const pines = pineTrees.map((group,i)=>distribute(root,pine(foliage[i]),mat,group));
+  const matrix = new T.Matrix4(), scale = new T.Vector3(), tree = new T.Vector3();
+  // Shrink only foreground trees that cross the line of sight to the golfer.
+  root.userData.clearView = (camera:Vec3, focus?:Vec3) => {
+    const dx = focus ? camera.x-focus.x : 0, dz = focus ? camera.z-focus.z : 0;
+    const length = Math.max(.001,Math.hypot(dx,dz));
+    pines.forEach((instances,j)=>{
+      if (!instances) return;
+      pineTrees[j].forEach((base,i)=>{
+        tree.setFromMatrixPosition(base);
+        const x=tree.x-(focus?.x??0), z=tree.z-(focus?.z??0);
+        const along = (x*dx+z*dz)/length, side = Math.abs(x*dz-z*dx)/length;
+        const lineY = focus ? focus.y+(camera.y-focus.y)*along/length : 100;
+        const fade = along>0 && along<length+1.3 && lineY<tree.y+4.2 ?
+          T.MathUtils.smoothstep(side,1.35,2.4) : 1;
+        matrix.copy(base).scale(scale.setScalar(Math.max(.008,fade)));
+        instances.setMatrixAt(i,matrix);
+      });
+      instances.instanceMatrix.needsUpdate=true;
+    });
+  };
   distribute(root,stone,new T.MeshStandardMaterial({color:0x85889e}),rocks);
   distribute(root,new T.DodecahedronGeometry(1),new T.MeshStandardMaterial({color:0x74ca27}),tufts);
   distribute(root,flower(gold),mat,petals);

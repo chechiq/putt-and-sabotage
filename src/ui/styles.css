@@ -1,4 +1,5 @@
 #putt-ui {
+  z-index:3;
   --ink:#142e50; --line:#173456; --paper:#fffaf0;
   position:absolute; inset:0; overflow:hidden; pointer-events:none; user-select:none;
   color:var(--ink); font:800 clamp(13px,1.18vw,22px)/1.2 'Nunito',sans-serif;
@@ -178,6 +179,7 @@
 #putt-ui .champ {top:3%;display:grid;gap:1em}
 #putt-ui .winners .panel {padding:.1em 1em;max-width:22vw}
 #putt-ui .winners .panel:first-child {background:#ffdb47}
+#putt-ui .winners .panel:nth-child(2) {order:-1}
 #putt-ui .ending {bottom:4%;display:grid;gap:1.44em}
 #putt-ui .awards .panel {display:grid;gap:.25em;text-align:center;max-width:22vw}
 #putt-ui .awards small {color:#4b617a}

@@ -20,7 +20,7 @@ function grass(roughness: boolean) {
   return paint(512, 512, (ctx, w, h) => {
     const rng = createRng(554);
     const colors = roughness ? ['#dcdcdc', '#fdfdfd', '#eeeeee', '#dadada'] :
-      ['#79c948', '#90d752', '#86cf48', '#70c048'];
+      ['#48ac49', '#71c443', '#64b941', '#4daa40'];
     colors.forEach((color, i) => {
       ctx.fillStyle = color;
       ctx.fillRect((i % 2) * w / 2, Math.floor(i / 2) * h / 2, w / 2, h / 2);

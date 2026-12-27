@@ -61,9 +61,10 @@ if (process.env.BALANCE)
     const rounds: RoundOutcome[] = [];
     let wins = 0;
     const count = Number(process.env.BALANCE);
-    for (let i = 0; i < count; i++) {
+    const start = Number(process.env.BALANCE_START ?? 0);
+    for (let i = start; i < start+count; i++) {
       const course = COURSE_IDS[i % 3];
-      const game = await simulate(course, 100 + i, 500, 16);
+      const game = await simulate(course, 100 + i, 500, 25);
       rounds.push(...game.results);
       if (game.won) wins++;
       console.log(course, i, game.results.join(' '), game.scores);

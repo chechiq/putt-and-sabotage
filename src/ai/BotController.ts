@@ -63,7 +63,7 @@ export class BotController implements IBotController {
           ? 1.5 + slot * 0.95 + this.rng.range(0, 0.8)
           : m.phase === 'BUILD_PHASE'
             ? 3 + slot * 0.78 + this.rng.range(0, 1.3)
-            : 0.55 + slot * 0.53 + this.rng.range(0, 0.4);
+            : 0.9 + slot * 0.7 + this.rng.range(0, 0.4);
     }
     this.wait -= dt;
     const playerId = p.id;
@@ -95,14 +95,14 @@ export class BotController implements IBotController {
       return [];
     }
     if (p.strokes >= RULES.strokeLimit || this.wait > 0) return [];
-    const shot = this.search(ctx, ball.position);
+    const shot = this.search(ctx, ball.position, dt);
     if (!shot) return [];
     this.thinking = null;
-    this.wait = this.rng.range(1.7, 2.4);
-    const spread = { sniper: 0.009, troll: 0.035, chaotic: 0.085 }[this.persona];
+    this.wait = this.persona === 'chaotic' ? this.rng.range(3.2, 5.1) : this.rng.range(2.25, 3.25);
+    const spread = { sniper: 0.019, troll: 0.1, chaotic: 0.205 }[this.persona];
     const angle = shot.angle + this.rng.range(-spread, spread);
     const speed = clamp(shot.speed * (1 + this.rng.range(-spread, spread)), SHOT.minSpeed, SHOT.maxSpeed);
-    this.jump = this.persona === 'chaotic' && this.rng.next() < 0.22 && speed > 9;
+    this.jump = this.persona === 'chaotic' && this.rng.next() < 0.48 && speed > 9;
     const actions: PlayerAction[] = [{ type: 'shoot', playerId, dir: direction(angle), speed }];
     if (this.rng.next() < 0.06)
       actions.push({ type: 'taunt', playerId, tauntId: this.rng.pick([1, 2, 3, 4] as const) });
@@ -179,7 +179,7 @@ export class BotController implements IBotController {
     });
   }
 
-  private search({ course, physics }: BotContext, origin: Vec3) {
+  private search({ course, physics }: BotContext, origin: Vec3, dt: number) {
     const { cup, waypoints } = course;
     if (!this.thinking || dist2D(this.thinking.origin, origin) > 0.5) {
       const next =
@@ -200,7 +200,7 @@ export class BotController implements IBotController {
     const plan = this.thinking;
     const total = BOTS.aimDirections * BOTS.aimPowers;
     // Bound work per tick even if all four golfers are stationary.
-    for (let n = 0; n < 3 && plan.index < total; n++) {
+    for (let n = 0; n < clamp(Math.round(dt * 60), 1, 3) && plan.index < total; n++) {
       const i = plan.index++;
       const j = Math.floor(i / BOTS.aimPowers);
       const k = Math.ceil(j / 2);
@@ -215,6 +215,10 @@ export class BotController implements IBotController {
         if (course.id === 'bastion' && q.z > 3.5) cost = dist2D(q, cup) - 8;
       }
       if (q.y < cup.y && dist2D(q, cup) < 0.1) cost = -20 + speed * 0.02;
+      if (this.persona === 'chaotic' && dist2D(origin, cup) > 4) {
+        // This player favours showy banks even when a straight lane is open.
+        if (Math.abs(offset) > 0.55) cost -= 2.7;
+      }
       if (preview.endsInVoid) cost += 50;
       if (preview.hitsHazard) cost += this.persona === 'sniper' ? 8 : 2.5;
       if (dist2D(q, origin) < 0.4) cost += 3;

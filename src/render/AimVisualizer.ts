@@ -112,7 +112,8 @@ export class BuildOverlay {
         const ids = [indices[i]! * 3, indices[i+1]! * 3, indices[i+2]! * 3];
         const cx = ids.reduce((a,j) => a+p[j]!, 0) / 3;
         const cz = ids.reduce((a,j) => a+p[j+2]!, 0) / 3;
-        const blocked = course.noBuildZones.some(b => cx > b.minX && cx < b.maxX && cz > b.minZ && cz < b.maxZ);
+        const x=Math.floor(cx), z=Math.floor(cz);
+        const blocked = course.noBuildZones.some(b => x+1>b.minX && x<b.maxX && z+1>b.minZ && z<b.maxZ);
         for (const j of ids) {
           vertices.push(p[j]!, p[j+1]!+.021, p[j+2]!);
           forbidden.push(Number(blocked));

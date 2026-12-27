@@ -84,11 +84,12 @@ export class SoundEngine implements ISoundEngine {
       if(this.disposed || this.mixer) return;
       this.mixer=createMixer(ctx);
       this.updateLevels();
-    } catch {
+    } catch (error) {
       // Autoplay restrictions can be lifted by the next user gesture.
       this.ctx?.close().catch(()=>undefined);
       this.ctx=undefined;
       this.mixer=undefined;
+      throw error;
     }
   }
 
