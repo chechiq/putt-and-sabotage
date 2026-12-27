@@ -69,7 +69,7 @@ export const CUP = {
   floorThickness: 0.1,
   /** Goal when the ball centre is below the surface by this much and within the cup radius. */
   goalDepth: 0.22,
-  flagRiseDistance: 2.5,
+  flagRiseDistance: 1.8,
 } as const;
 
 export const TIMERS = {
@@ -233,7 +233,7 @@ export const SUPER_BOMB_NAME = 'Супер-бомба';
 export const TRAP_IDS = Object.keys(TRAP_SPECS) as TrapId[];
 
 export const COURSE_IDS: CourseId[] = ['meadow', 'islands', 'bastion'];
-export const HAT_IDS: HatId[] = ['none', 'cap', 'tophat', 'crown', 'propeller', 'viking'];
+export const HAT_IDS: HatId[] = ['none', 'cap', 'tophat', 'crown', 'propeller', 'viking', 'duck', 'halo'];
 export const PLAYER_COLORS = ['#ff5a4f', '#3fa7ff', '#ffc83d', '#58d26b', '#b06bff', '#ff8ad1'] as const;
 export const TAUNTS: Record<TauntId, string> = { 1: 'ХА-ХА!', 2: 'ПОДЛО!', 3: 'ОЙ!', 4: 'СЮДА!' };
 
@@ -243,7 +243,7 @@ export const NET = {
   codeLength: 4,
   snapshotHz: 25,
   ghostHz: 10,
-  interpolationDelay: 0.11,
+  interpolationDelay: 0.07,
   connectTimeout: 12,
   stunUrls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'],
 } as const;

@@ -23,7 +23,7 @@ export type PlayerId = string;
 export type Phase = 'LOBBY' | 'PARTY_BOX' | 'BUILD_PHASE' | 'PLAY_PHASE' | 'SCORE_PHASE' | 'TIEBREAKER' | 'VICTORY';
 export type GameMode = 'solo' | 'hotseat' | 'online';
 export type CourseId = 'meadow' | 'islands' | 'bastion';
-export type HatId = 'none' | 'cap' | 'tophat' | 'crown' | 'propeller' | 'viking';
+export type HatId = 'none' | 'cap' | 'tophat' | 'crown' | 'propeller' | 'viking' | 'duck' | 'halo';
 export type BallPattern = 'solid' | 'stripe' | 'dots' | 'star';
 export type BotPersona = 'sniper' | 'troll' | 'chaotic';
 export type TauntId = 1 | 2 | 3 | 4;
@@ -462,7 +462,7 @@ export interface IAssetFactory {
   dispose(): void;
 }
 
-export type CameraMode = 'play' | 'build' | 'spectator' | 'overhead' | 'tiebreaker' | 'victory' | 'lobby';
+export type CameraMode = 'play' | 'build' | 'spectator' | 'overhead' | 'tiebreaker' | 'victory' | 'lobby' | 'party';
 
 export type VfxEvent =
   | { type: 'goal'; position: Vec3; color: string }
@@ -605,7 +605,7 @@ export interface INetworkManager {
   sendSnapshot(snapshot: Snapshot): void;
   /** Guest to host. */
   sendAction(action: PlayerAction): void;
-  /** Guest: other balls and pucks interpolated at now - 110 ms. */
+  /** Guest: other balls and pucks interpolated at now - 70 ms. */
   sampleRemote(now: number): Snapshot | null;
   leave(): void;
 }
