@@ -1,5 +1,5 @@
 /** Match rules: phases, party box, building, strokes, credits, results. No rendering, no physics. */
-import { RULES, SHOT, TIMERS, TRAPS } from '../constants';
+import { RULES, TIMERS, TRAPS } from '../constants';
 import type {
   BotPersona, CourseDefinition, GameEvent, IGameStateMachine, MatchConfig, MatchState, MatchStats, PartyCard,
   Phase, PhysicsEvent, PlaceError, PlaceRequest, PlaceResult, PlayerId, PlayerProfile, PlayerState, RotStep,
@@ -11,8 +11,6 @@ import { attributeDeath, computeAwards, isComebackEligible, rankPlayers, scoreRo
 import { createRng } from './shared';
 
 const EPS = 1e-9;
-/** Hot-seat only: a ball held in motion (fan, black hole) must not stall the turns forever. */
-const ROLL_LIMIT = SHOT.forceTime * 2;
 
 const emptyStats = (): MatchStats => ({
   goals: 0, strokes: 0, holesInOne: 0, trapKills: 0, ramKills: 0, nearMisses: 0, deaths: 0,
@@ -30,7 +28,7 @@ function newPlayer(p: PlayerProfile): PlayerState {
 
 function emptyState(config: MatchConfig): MatchState {
   return {
-    phase: 'LOBBY', config, round: 0, timeLeft: null, hurry: false, players: [], cards: [], traps: [], turn: null,
+    phase: 'LOBBY', config, round: 0, timeLeft: null, hurry: false, players: [], cards: [], traps: [],
     impassableStreak: 0, tooEasyStreak: 0, lastResult: null, tiebreakerIds: [], ranking: [], awards: {},
   };
 }
@@ -42,9 +40,6 @@ export class GameStateMachine implements IGameStateMachine {
   private course: CourseDefinition | null = null;
   private events: GameEvent[] = [];
   private kills: Record<PlayerId, { trap: number; ram: number }> = {};
-  /** Balls in motion, with the seconds they have been rolling. */
-  private rolling: Record<PlayerId, number> = {};
-  private turnShot = false;
   private cupDistances: Record<PlayerId, number> = {};
 
   get state(): MatchState {
@@ -54,6 +49,7 @@ export class GameStateMachine implements IGameStateMachine {
   // ------------------------------------------------------------ match flow
 
   startMatch(config: MatchConfig, players: readonly PlayerProfile[], course: CourseDefinition): void {
+    this.events = [];
     this.course = course;
     this.data = emptyState({ ...config });
     this.data.players = players.map(newPlayer);
@@ -94,19 +90,13 @@ export class GameStateMachine implements IGameStateMachine {
   tick(dt: number): void {
     const s = this.data;
     if (s.phase === 'PARTY_BOX' || s.phase === 'BUILD_PHASE') {
-      if (s.turn) {
-        s.turn.timeLeft = Math.max(0, s.turn.timeLeft - dt);
-        s.timeLeft = s.turn.timeLeft;
-      } else {
-        s.timeLeft = Math.max(0, (s.timeLeft ?? 0) - dt);
-      }
+      s.timeLeft = Math.max(0, (s.timeLeft ?? 0) - dt);
       if ((s.timeLeft ?? 0) <= EPS) this.selectionTimeout();
     } else if (s.phase === 'SCORE_PHASE') {
       s.timeLeft = Math.max(0, (s.timeLeft ?? 0) - dt);
       if (s.timeLeft <= EPS) this.afterScore();
     } else if (s.phase === 'PLAY_PHASE' || s.phase === 'TIEBREAKER') {
-      if (s.turn) this.tickTurn(dt);
-      else if (s.timeLeft !== null) {
+      if (s.timeLeft !== null) {
         s.timeLeft = Math.max(0, s.timeLeft - dt);
         if (s.timeLeft > EPS) return;
         if (s.phase === 'TIEBREAKER') this.decideByDistance();
@@ -124,14 +114,12 @@ export class GameStateMachine implements IGameStateMachine {
     const s = this.data;
     const p = this.player(playerId);
     if (s.phase !== 'PARTY_BOX' || !p || p.card) return false;
-    if (s.turn && s.turn.playerId !== playerId) return false;
     const card = s.cards.find((c) => c.uid === cardUid);
     if (!card || card.takenBy !== null) return false;
     card.takenBy = playerId;
     p.card = { ...card };
     this.emit({ type: 'card_taken', playerId, card: { ...card } });
     if (s.players.every((q) => q.card)) this.startBuild();
-    else if (s.turn) this.nextSelector();
     return true;
   }
 
@@ -179,7 +167,6 @@ export class GameStateMachine implements IGameStateMachine {
   private builder(playerId: PlayerId): PlaceError | { player: PlayerState; card: PartyCard } {
     const s = this.data;
     if (s.phase !== 'BUILD_PHASE') return 'wrong_phase';
-    if (s.turn && s.turn.playerId !== playerId) return 'not_your_turn';
     const player = this.player(playerId);
     if (!player?.card || player.buildDone) return 'no_item';
     return { player, card: player.card };
@@ -212,8 +199,7 @@ export class GameStateMachine implements IGameStateMachine {
 
   private finishBuild(p: PlayerState): void {
     p.buildDone = true;
-    if (this.data.turn) this.nextSelector();
-    else this.checkBuildOver();
+    this.checkBuildOver();
   }
 
   /** The time ran out for this builder. */
@@ -235,11 +221,7 @@ export class GameStateMachine implements IGameStateMachine {
 
   private selectionTimeout(): void {
     const s = this.data;
-    if (s.turn) {
-      const p = this.player(s.turn.playerId)!;
-      if (s.phase === 'BUILD_PHASE') this.forfeit(p);
-      this.nextSelector();
-    } else if (s.phase === 'PARTY_BOX') {
+    if (s.phase === 'PARTY_BOX') {
       this.startBuild();
     } else {
       for (const p of s.players) this.forfeit(p);
@@ -264,14 +246,7 @@ export class GameStateMachine implements IGameStateMachine {
     });
     s.hurry = false;
     s.timeLeft = TIMERS.partyBox;
-    s.turn = null;
     this.enter('PARTY_BOX');
-    if (s.config.mode === 'hotseat') {
-      // Whoever is last on points goes first.
-      const order = [...s.players].sort((a, b) => a.score - b.score).map((p) => p.id);
-      s.turn = { playerId: order[0]!, order, timeLeft: TIMERS.partyBox, turnNumber: 1, strokesAfterGoal: null };
-      this.emit({ type: 'turn_changed', playerId: order[0]! });
-    }
   }
 
   private startBuild(): void {
@@ -279,36 +254,7 @@ export class GameStateMachine implements IGameStateMachine {
     for (const p of s.players) p.buildDone = !p.card;
     s.timeLeft = TIMERS.build;
     this.enter('BUILD_PHASE');
-    if (s.turn) {
-      s.turn.playerId = s.turn.order[s.turn.order.length - 1]!;
-      this.nextSelector();
-    } else this.checkBuildOver();
-  }
-
-  /** Hot-seat picking and placing: hands the machine to the next player who still has something to do. */
-  private nextSelector(): void {
-    const s = this.data;
-    const turn = s.turn!;
-    const picking = s.phase === 'PARTY_BOX';
-    const from = turn.order.indexOf(turn.playerId);
-    for (let i = 1; i <= turn.order.length; i++) {
-      const p = this.player(turn.order[(from + i) % turn.order.length]!)!;
-      // Picking is one pass down the order: a skipped player does not get a second go.
-      if (picking && from + i >= turn.order.length) break;
-      if (picking ? p.card : p.buildDone) continue;
-      if (!picking && p.card?.trapId === 'bomb' && s.traps.length === 0) {
-        this.forfeit(p);
-        continue;
-      }
-      turn.playerId = p.id;
-      turn.timeLeft = picking ? TIMERS.partyBox : TIMERS.build;
-      turn.turnNumber++;
-      s.timeLeft = turn.timeLeft;
-      this.emit({ type: 'turn_changed', playerId: p.id });
-      return;
-    }
-    if (picking) this.startBuild();
-    else this.startPlay();
+    this.checkBuildOver();
   }
 
   private checkBuildOver(): void {
@@ -342,22 +288,10 @@ export class GameStateMachine implements IGameStateMachine {
   private startPlay(): void {
     const s = this.data;
     this.kills = {};
-    this.rolling = {};
-    this.turnShot = false;
     for (const p of s.players) this.resetRoundFields(p);
     s.hurry = false;
-    const order = s.turn?.order ?? null;
-    s.timeLeft = order ? null : TIMERS.play;
-    s.turn = null;
+    s.timeLeft = TIMERS.play;
     this.enter('PLAY_PHASE');
-    if (order) this.startTurns(order);
-  }
-
-  private startTurns(order: PlayerId[]): void {
-    this.data.turn = {
-      playerId: order[0]!, order, timeLeft: TIMERS.hotSeatAim, turnNumber: 1, strokesAfterGoal: null,
-    };
-    this.emit({ type: 'turn_changed', playerId: order[0]! });
   }
 
   mayShoot(playerId: PlayerId): boolean {
@@ -366,16 +300,14 @@ export class GameStateMachine implements IGameStateMachine {
     if (s.phase !== 'PLAY_PHASE' && s.phase !== 'TIEBREAKER') return false;
     if (!p || p.finished || p.retired || p.strokes >= RULES.strokeLimit) return false;
     if (s.phase === 'TIEBREAKER' && !s.tiebreakerIds.includes(playerId)) return false;
-    if (!s.turn) return true;
-    return s.turn.playerId === playerId && !this.turnShot && Object.keys(this.rolling).length === 0
-      && (s.turn.strokesAfterGoal?.[playerId] ?? 1) > 0;
+    return true;
   }
 
   handlePhysicsEvent(event: PhysicsEvent): void {
     const s = this.data;
     if ((s.phase !== 'PLAY_PHASE' && s.phase !== 'TIEBREAKER') || event.type === 'cannon_fired') return;
     const p = this.player(event.playerId);
-    if (!p || p.finished) return;
+    if (!p || p.finished || p.retired) return;
 
     switch (event.type) {
       case 'stroke':
@@ -383,9 +315,6 @@ export class GameStateMachine implements IGameStateMachine {
         p.stats.strokes++;
         p.hopAvailable = true;
         p.lastSafePosition = { ...event.position };
-        this.rolling[p.id] = 0;
-        if (s.turn?.playerId === p.id) this.turnShot = true;
-        if (s.turn?.strokesAfterGoal && p.id in s.turn.strokesAfterGoal) s.turn.strokesAfterGoal[p.id]!--;
         break;
       case 'hop':
         p.hopAvailable = false;
@@ -393,7 +322,6 @@ export class GameStateMachine implements IGameStateMachine {
       case 'ball_bumped':
         p.lastBumpedByPlayerId = event.byPlayerId;
         p.lastBumpedTime = event.time;
-        this.rolling[p.id] ??= 0;
         break;
       case 'trap_touched':
         p.lastTrapOwnerId = event.ownerId;
@@ -416,7 +344,6 @@ export class GameStateMachine implements IGameStateMachine {
         break;
       case 'ball_stopped':
       case 'ball_respawned':
-        delete this.rolling[p.id];
         this.settle(p);
         break;
       case 'goal':
@@ -431,7 +358,6 @@ export class GameStateMachine implements IGameStateMachine {
     p.stats.strokes++;
     p.stats.deaths++;
     p.hasCoin = false;
-    this.rolling[p.id] = 0;
     const credit = creditable && this.data.phase === 'PLAY_PHASE' ? attributeDeath(p, time) : null;
     const killer = credit && this.player(credit.playerId);
     if (credit && killer) {
@@ -451,8 +377,7 @@ export class GameStateMachine implements IGameStateMachine {
 
   /** Retires a player who has no strokes left; called only when the ball is at rest. */
   private settle(p: PlayerState): void {
-    const left = this.data.turn?.strokesAfterGoal?.[p.id];
-    if (!p.finished && (p.strokes >= RULES.strokeLimit || (left !== undefined && left <= 0))) p.retired = true;
+    if (!p.finished && p.strokes >= RULES.strokeLimit) p.retired = true;
   }
 
   private goal(p: PlayerState, time: number, hasCoin: boolean): void {
@@ -471,19 +396,14 @@ export class GameStateMachine implements IGameStateMachine {
     p.hasCoin = hasCoin;
     p.stats.goals++;
     if (p.strokes === 1) p.stats.holesInOne++;
-    delete this.rolling[p.id];
     this.emit({ type: 'player_finished', playerId: p.id, strokes: p.strokes, holeInOne: p.strokes === 1 });
     if (s.hurry) return;
     s.hurry = true;
-    if (s.turn) {
-      const left: Record<PlayerId, number> = {};
-      for (const q of s.players) if (!q.finished && !q.retired) left[q.id] = RULES.hotSeatStrokesAfterGoal;
-      s.turn.strokesAfterGoal = left;
-    } else if (s.timeLeft !== null) s.timeLeft = Math.min(s.timeLeft, TIMERS.hurry);
+    if (s.timeLeft !== null) s.timeLeft = Math.min(s.timeLeft, TIMERS.hurry);
     this.emit({ type: 'hurry' });
   }
 
-  /** Ends the round or passes the turn when the last change calls for it. */
+  /** Finish once every active ball has resolved. */
   private afterPlayChange(): void {
     const s = this.data;
     if (s.phase === 'PLAY_PHASE') {
@@ -497,41 +417,6 @@ export class GameStateMachine implements IGameStateMachine {
         this.decideByDistance();
         return;
       }
-    } else return;
-    if (!s.turn || Object.keys(this.rolling).length > 0) return;
-    const current = this.player(s.turn.playerId)!;
-    if (this.turnShot || current.finished || current.retired) this.nextTurn();
-  }
-
-  private tickTurn(dt: number): void {
-    const s = this.data;
-    const moving = Object.keys(this.rolling);
-    if (moving.length > 0) {
-      for (const id of moving) {
-        this.rolling[id]! += dt;
-        if (this.rolling[id]! < ROLL_LIMIT) continue;
-        delete this.rolling[id];
-        this.settle(this.player(id)!);
-      }
-      this.afterPlayChange();
-      return;
-    }
-    s.turn!.timeLeft = Math.max(0, s.turn!.timeLeft - dt);
-    if (s.turn!.timeLeft <= EPS) this.nextTurn();
-  }
-
-  private nextTurn(): void {
-    const turn = this.data.turn!;
-    const from = turn.order.indexOf(turn.playerId);
-    for (let i = 1; i <= turn.order.length; i++) {
-      const p = this.player(turn.order[(from + i) % turn.order.length]!)!;
-      if (p.finished || p.retired) continue;
-      turn.playerId = p.id;
-      turn.timeLeft = TIMERS.hotSeatAim;
-      turn.turnNumber++;
-      this.turnShot = false;
-      this.emit({ type: 'turn_changed', playerId: p.id });
-      return;
     }
   }
 
@@ -548,7 +433,6 @@ export class GameStateMachine implements IGameStateMachine {
     s.impassableStreak = outcome === 'impassable' ? s.impassableStreak + 1 : 0;
     s.tooEasyStreak = outcome === 'too_easy' ? s.tooEasyStreak + 1 : 0;
     s.lastResult = { round: s.round, outcome, segments };
-    s.turn = null;
     s.timeLeft = TIMERS.score;
     this.enter('SCORE_PHASE');
     this.emit({ type: 'round_scored', result: s.lastResult });
@@ -571,17 +455,13 @@ export class GameStateMachine implements IGameStateMachine {
     const s = this.data;
     s.tiebreakerIds = ids;
     this.cupDistances = {};
-    this.rolling = {};
-    this.turnShot = false;
     s.hurry = false;
     for (const p of s.players) {
       this.resetRoundFields(p);
       p.retired = !ids.includes(p.id);
     }
-    const hotSeat = s.config.mode === 'hotseat';
-    s.timeLeft = hotSeat ? null : TIMERS.tiebreaker;
+    s.timeLeft = TIMERS.tiebreaker;
     this.enter('TIEBREAKER');
-    if (hotSeat) this.startTurns([...ids]);
   }
 
   setCupDistances(distances: Record<PlayerId, number>): void {
@@ -610,7 +490,6 @@ export class GameStateMachine implements IGameStateMachine {
     const s = this.data;
     s.ranking = rankPlayers(s.players, winnerId);
     s.awards = computeAwards(s.players, s.ranking);
-    s.turn = null;
     s.timeLeft = null;
     this.enter('VICTORY');
     this.emit({ type: 'match_over', ranking: [...s.ranking] });

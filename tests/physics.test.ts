@@ -129,7 +129,7 @@ describe('rolling', () => {
 });
 
 describe('restitution', () => {
-  it('ball against ball is 0.85', async () => {
+  it('ball against ball is 0.52', async () => {
     const world = await createWorld();
     world.addBall('a', at(-8, 0.5));
     world.addBall('b', at(-6, 0.5));
@@ -146,7 +146,7 @@ describe('restitution', () => {
     });
     console.log(`E ball-ball ${(after / before).toFixed(3)}`);
     expect(ofType(events, 'ball_bumped')[0]).toMatchObject({ playerId: 'b', byPlayerId: 'a' });
-    expect(Math.abs(after / before - 0.85)).toBeLessThan(0.05);
+    expect(Math.abs(after / before - 0.52)).toBeLessThan(0.05);
   });
 
   for (const speed of [3, 6, 12]) {
@@ -383,7 +383,8 @@ describe('traps', () => {
 
   it('a puck lives 3 s', async () => {
     // Shots at 2.8 and 5.6 s; the first puck is gone at 5.8 s.
-    const world = await createWorld('meadow', [trap('cannon', -11, 1)]);
+    // Fire through the gap between the two permanent deflectors.
+    const world = await createWorld('meadow', [trap('cannon', -11, 0)]);
     run(world, 2.75);
     expect(world.getPucks()).toHaveLength(0);
     run(world, 2.95);
@@ -498,7 +499,7 @@ describe('shots', () => {
     expect(world.shoot('a', { x: 1, z: 0 }, 5)).toBe(true);
   });
 
-  it('is refused while the ball rolls, hop works once per stroke and rises 0.82 m', async () => {
+  it('is refused while the ball rolls, hop works once per stroke and rises 0.37 m', async () => {
     const world = await createWorld();
     world.addBall('a', at(-10, 1));
     expect(world.hop('a')).toBe(false);
@@ -508,8 +509,8 @@ describe('shots', () => {
     expect(world.hop('a')).toBe(true);
     let top = 0;
     run(world, 0.9, () => { top = Math.max(top, ballOf(world).position.y - R); });
-    expect(top).toBeGreaterThan(0.78);
-    expect(top).toBeLessThan(0.86);
+    expect(top).toBeGreaterThan(0.34);
+    expect(top).toBeLessThan(0.38);
     expect(world.hop('a')).toBe(false);
   });
 
@@ -629,5 +630,46 @@ describe('time', () => {
     const x1 = ballOf(world).position.x;
     expect(world.roundTime).toBeCloseTo(PHYSICS.maxFrameDelta, 6);
     expect(x1).toBeGreaterThan(x0);
+  });
+});
+
+describe('built-in obstacles and micro-hop', () => {
+  for (const course of Object.values(COURSES)) {
+    it(course.id + ' has tall rails and permanent deflectors in the preview and simulation', async () => {
+      const gates = course.walls.filter(w => w.thickness === 0.4);
+      expect(gates.length).toBeGreaterThanOrEqual(2);
+      expect(gates.length).toBeLessThanOrEqual(3);
+      expect(course.walls.every(w => w.height >= 0.55)).toBe(true);
+      const w = gates[0];
+      const yaw = Math.atan2(w.to.z-w.from.z, w.to.x-w.from.x);
+      const dir = { x: -Math.sin(yaw), z: Math.cos(yaw) };
+      const start = at((w.from.x + w.to.x)/2 - dir.x, (w.from.z + w.to.z)/2 - dir.z, w.y);
+      const world = await createWorld(course.id);
+      world.addBall('a', start);
+      const stop = world.raycastAimPreview(start, dir, 3, 2).estimatedStop;
+      expect((stop.x-start.x)*dir.x+(stop.z-start.z)*dir.z).toBeLessThan(0.7);
+      world.shoot('a',dir,3);
+      expect(ofType(run(world, 1), 'wall_hit').length).toBeGreaterThan(0);
+    });
+  }
+
+  it('clears a low moving saw when timed at the apex', async () => {
+    const world=await createWorld('meadow',[trap('saw',-8,1)]);
+    world.addBall('a',at(-6.75,-0.5));
+    world.shoot('a',{x:0,z:1},9.5);
+    expect(world.hop('a')).toBe(true);
+    expect(ballOf(world).velocity.y).toBe(3.5);
+    expect(ofType(run(world,0.42),'ball_died')).toHaveLength(0);
+    expect(ballOf(world).position.z).toBeGreaterThan(2);
+  });
+
+  it('cannot hop over an outer rail at full power', async () => {
+    const world=await createWorld();
+    world.addBall('a',at(-9,0));
+    world.shoot('a',{x:-1,z:0},14);
+    world.hop('a');
+    const events=run(world,0.65);
+    expect(ofType(events,'wall_hit')).toHaveLength(1);
+    expect(ballOf(world).position.x).toBeGreaterThan(-11.8);
   });
 });

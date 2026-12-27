@@ -21,7 +21,7 @@ export const BALL = {
   linearDamping: 0.48,
   angularDamping: 0.65,
   friction: 0.42,
-  restitution: 0.85,
+  restitution: 0.52,
   /** Constant deceleration while grounded, m/s^2. */
   rollingResistance: 0.9,
   sleepSpeed: 0.16,
@@ -43,7 +43,7 @@ export const SHOT = {
   dragCancelPx: 18,
 } as const;
 
-export const HOP = { velocityY: 5.2, perStroke: 1 } as const;
+export const HOP = { velocityY: 3.5, perStroke: 1 } as const;
 
 /** Static colliders use the Min combine rule against the ball (Average), so these are the effective values. */
 export const MATERIALS = {
@@ -56,7 +56,7 @@ export const MATERIALS = {
 } as const;
 
 export const COURSE = {
-  wallHeight: 0.35,
+  wallHeight: 0.55,
   wallThickness: 0.25,
   underbellyDepth: 2.5,
   gridSize: 1,
@@ -79,7 +79,6 @@ export const TIMERS = {
   hurry: 15,
   score: 7,
   tiebreaker: 60,
-  hotSeatAim: 20,
   respawnDelay: 1.0,
   spawnGhostTime: 1.5,
   spawnGhostDistance: 0.8,
@@ -89,9 +88,7 @@ export const TIMERS = {
 
 export const RULES = {
   strokeLimit: 8,
-  hotSeatStrokesAfterGoal: 3,
   maxPlayers: 4,
-  minHotSeatPlayers: 2,
   targetScores: [300, 500, 800],
   defaultTargetScore: 500,
   comebackGap: 150,
@@ -142,7 +139,7 @@ export const TRAPS = {
   bumper: { radius: 0.4, height: 0.55, kickSpeed: 7 },
   fan: { windLength: 4.8, windWidth: 1.4, windHeight: 1.6, acceleration: 9 },
   windmill: { bladeRadius: 0.48, bladeThickness: 0.12, bladeHeight: 0.5, angularSpeed: 2.4 },
-  saw: { bladeRadius: 0.42, bladeThickness: 0.08, bladeCenterY: 0.12, travel: 0.55, speed: 2.2, spin: 18 },
+  saw: { bladeRadius: 0.42, bladeThickness: 0.08, bladeCenterY: -0.105, travel: 0.55, speed: 2.2, spin: 18 },
   cannon: {
     period: 2.8, telegraph: 0.5, puckRadius: 0.2, puckHeight: 0.14, puckSpeed: 9, knockSpeed: 6,
     puckLife: 3.0, puckMaxBounces: 2, poolSize: 24, muzzleHeight: 0.2, muzzleOffset: 0.62,

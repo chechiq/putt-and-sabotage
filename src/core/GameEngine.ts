@@ -51,6 +51,8 @@ export class GameEngine {
 
   toLobby(): void {
     this.rules.toLobby();
+    this.rules.drainEvents();
+    this.taunts.length = 0;
     this.physics.resetRound();
     this.physics.setTraps([]);
   }
@@ -72,7 +74,7 @@ export class GameEngine {
       case 'hop': return this.controlsBall(id) && physics.hop(id) ? OK : REFUSED;
       case 'respawn': return this.controlsBall(id) && physics.requestRespawn(id) ? OK : REFUSED;
       case 'taunt':
-        if ((this.tauntWait.get(id) ?? 0) > 0) return REFUSED;
+        if (!this.state.players.some(p => p.id === id) || (this.tauntWait.get(id) ?? 0) > 0) return REFUSED;
         this.tauntWait.set(id, TIMERS.tauntCooldown);
         this.taunts.push({ playerId: id, tauntId: action.tauntId });
         return OK;
@@ -81,13 +83,13 @@ export class GameEngine {
     }
   }
 
-  /** In play, still in the round, and it is this player's turn in hot-seat. */
+  /** Only active contenders may control a ball. */
   controlsBall(id: PlayerId): boolean {
     const s = this.state;
     if (s.phase !== 'PLAY_PHASE' && s.phase !== 'TIEBREAKER') return false;
     if (s.phase === 'TIEBREAKER' && !s.tiebreakerIds.includes(id)) return false;
     const p = s.players.find((q) => q.id === id);
-    return p !== undefined && !p.finished && !p.retired && (!s.turn || s.turn.playerId === id);
+    return p !== undefined && !p.finished && !p.retired;
   }
 
   /** May the player release a shot right now? */

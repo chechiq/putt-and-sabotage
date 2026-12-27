@@ -21,7 +21,7 @@ export interface Rng {
 
 export type PlayerId = string;
 export type Phase = 'LOBBY' | 'PARTY_BOX' | 'BUILD_PHASE' | 'PLAY_PHASE' | 'SCORE_PHASE' | 'TIEBREAKER' | 'VICTORY';
-export type GameMode = 'solo' | 'hotseat' | 'online';
+export type GameMode = 'solo' | 'online';
 export type CourseId = 'meadow' | 'islands' | 'bastion';
 export type HatId = 'none' | 'cap' | 'tophat' | 'crown' | 'propeller' | 'viking' | 'duck' | 'halo';
 export type BallPattern = 'solid' | 'stripe' | 'dots' | 'star';
@@ -313,18 +313,6 @@ export interface MatchConfig {
   seed: number;
 }
 
-/** Whose turn it is in hot-seat. null in simultaneous modes. */
-export interface TurnState {
-  playerId: PlayerId;
-  order: PlayerId[];
-  /** Seconds left to aim (play) or to pick/place. Frozen while the ball is rolling. */
-  timeLeft: number;
-  /** Counts full turns, used for `first`. */
-  turnNumber: number;
-  /** After the first goal: strokes each remaining player still has. */
-  strokesAfterGoal: Record<PlayerId, number> | null;
-}
-
 export type AwardId = 'sniper' | 'saboteur' | 'rammer' | 'lucky';
 
 /** The whole replicated state of a match. Plain JSON. */
@@ -332,13 +320,12 @@ export interface MatchState {
   phase: Phase;
   config: MatchConfig;
   round: number;
-  /** Seconds left in the phase. null = no timer (hot-seat play). */
+  /** Seconds left in the phase. null outside timed phases. */
   timeLeft: number | null;
   hurry: boolean;
   players: PlayerState[];
   cards: PartyCard[];
   traps: TrapState[];
-  turn: TurnState | null;
   impassableStreak: number;
   tooEasyStreak: number;
   lastResult: RoundResult | null;
@@ -350,7 +337,7 @@ export interface MatchState {
 
 export interface PlaceRequest { playerId: PlayerId; cell: Cell; rot: RotStep }
 export type PlaceError =
-  | 'wrong_phase' | 'no_item' | 'void' | 'occupied' | 'tee' | 'cup' | 'no_build_zone' | 'uneven' | 'bad_rotation' | 'not_your_turn' | 'bad_target';
+  | 'wrong_phase' | 'no_item' | 'void' | 'occupied' | 'tee' | 'cup' | 'no_build_zone' | 'uneven' | 'bad_rotation' | 'bad_target';
 export type PlaceResult = { ok: true; needsSecond: boolean } | { ok: false; error: PlaceError };
 
 export type GameEvent =
@@ -360,7 +347,6 @@ export type GameEvent =
   | { type: 'traps_destroyed'; playerId: PlayerId; uids: string[]; center: Vec3; superBomb: boolean }
   | { type: 'item_lost'; playerId: PlayerId; trapId: TrapId }
   | { type: 'hurry' }
-  | { type: 'turn_changed'; playerId: PlayerId }
   | { type: 'player_finished'; playerId: PlayerId; strokes: number; holeInOne: boolean }
   | { type: 'kill_credit'; playerId: PlayerId; victimId: PlayerId; kind: 'trapKill' | 'ramKill' }
   | { type: 'near_miss_credit'; playerId: PlayerId }
@@ -382,7 +368,7 @@ export interface IGameStateMachine {
   placeTrap(req: PlaceRequest): PlaceResult;
   /** Bomb: destroys every player trap whose centre is within the radius of the clicked trap. */
   detonate(playerId: PlayerId, trapUid: string): PlaceResult;
-  /** May this player take a stroke now (phase, stroke limit, turn)? Ball readiness is checked by physics. */
+  /** May this player take a stroke now (phase and stroke limit)? Ball readiness is checked by physics. */
   mayShoot(playerId: PlayerId): boolean;
   handlePhysicsEvent(event: PhysicsEvent): void;
   /** Tiebreaker timeout needs ball positions: distance to the cup per player. */
@@ -624,7 +610,6 @@ export interface Settings {
 
 export type UIIntent =
   | { type: 'start_solo' }
-  | { type: 'start_hotseat'; players: Omit<PlayerProfile, 'id' | 'bot'>[] }
   | { type: 'create_room' }
   | { type: 'join_room'; code: string }
   | { type: 'start_online' }

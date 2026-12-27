@@ -45,7 +45,7 @@ function build(m: GameStateMachine, items: Partial<Record<PlayerId, TrapId | 'su
     return { uid: `k${i}`, trapId: item === 'super' ? 'bomb' : item, superBomb: item === 'super', takenBy: null };
   });
   for (let i = 0; i < m.state.players.length; i++) {
-    const id = m.state.turn?.playerId ?? m.state.players[i]!.id;
+    const id = m.state.players[i]!.id;
     expect(m.pickCard(id, `k${m.state.players.findIndex((p) => p.id === id)}`)).toBe(true);
   }
 }
@@ -374,75 +374,21 @@ describe('building', () => {
   });
 });
 
-describe('hot-seat', () => {
-  /** One full shot by whoever holds the turn. */
-  const shoot = (m: GameStateMachine): string => {
-    const id = m.state.turn!.playerId;
-    expect(m.mayShoot(id)).toBe(true);
-    stroke(m, id);
-    stop(m, id);
-    return id;
-  };
-
-  it('picks and places in turn, last on points first', () => {
-    const m = start(3, 'hotseat');
-    toPlay(m);
-    goal(m, 'a');
-    m.tick(1);
-    stroke(m, 'b');
-    goal(m, 'b');
-    for (let i = 0; i < 3; i++) shoot(m);
-    m.tick(7);
-    expect(m.state.turn!.order[0]).toBe('c');
-    expect(m.pickCard('a', m.state.cards[0]!.uid)).toBe(false);
-    build(m, {});
-    expect(m.state.phase).toBe('BUILD_PHASE');
-    expect(m.state.turn!.playerId).toBe('c');
-    expect(m.placeTrap({ playerId: 'b', cell: { cx: 0, cz: 0 }, rot: 0 })).toEqual({ ok: false, error: 'not_your_turn' });
-    m.tick(18);
-    expect(m.state.turn!.playerId).not.toBe('c');
-  });
-
-  it('gives each player one pick even when one times out', () => {
-    const m = start(3, 'hotseat');
-    m.tick(12);
-    expect(m.state.turn!.playerId).toBe('b');
-    m.pickCard('b', m.state.cards[0]!.uid);
-    m.pickCard('c', m.state.cards[1]!.uid);
-    expect(m.state.phase).toBe('BUILD_PHASE');
-    expect(m.state.turn!.playerId).toBe('b');
-  });
-
-  it('plays stroke by stroke, stopping the clock while a ball rolls', () => {
-    const m = start(3, 'hotseat');
-    toPlay(m);
-    expect([m.state.timeLeft, m.state.turn!.playerId, m.state.turn!.timeLeft]).toEqual([null, 'a', 20]);
-    stroke(m, 'a');
-    m.tick(3);
-    expect([m.state.turn!.playerId, m.state.turn!.timeLeft, m.mayShoot('a'), m.mayShoot('b')]).toEqual(['a', 20, false, false]);
-    stop(m, 'a');
-    expect(m.state.turn!.playerId).toBe('b');
-    m.tick(20);
-    expect([m.state.turn!.playerId, P(m, 'b').strokes]).toEqual(['c', 0]);
-    stroke(m, 'c');
-    m.tick(12);
-    expect(m.state.turn!.playerId).toBe('a');
-  });
-
-  it('allows three strokes after the first goal and awards first to the earliest turn', () => {
-    const m = start(3, 'hotseat');
-    toPlay(m);
-    stroke(m, 'a');
-    goal(m, 'a');
-    expect(m.state.turn!.playerId).toBe('b');
-    for (let i = 0; i < 6; i++) {
-      expect(m.state.phase).toBe('PLAY_PHASE');
-      shoot(m);
-    }
-    expect([P(m, 'b').strokes, P(m, 'c').strokes, P(m, 'b').retired]).toEqual([3, 3, true]);
-    expect(m.state.phase).toBe('SCORE_PHASE');
-    expect(score(m, 'a').map((s) => s[0])).toContain('first');
-  });
+describe('simultaneous rounds', () => {
+  for (const mode of ['solo', 'online'] as const) {
+    it(mode + ' lets everyone shoot and race for the same card', () => {
+      const m = start(4, mode);
+      const uid = m.state.cards[0].uid;
+      expect(m.pickCard('b', uid)).toBe(true);
+      expect(m.pickCard('a', uid)).toBe(false);
+      m.tick(12);
+      m.tick(18);
+      stroke(m, 'b');
+      expect(m.mayShoot('a')).toBe(true);
+      expect(m.mayShoot('c')).toBe(true);
+      expect(m.state.timeLeft).toBe(50);
+    });
+  }
 });
 
 /** Plays one round that leaves c last, then levels a and b above the target. */
@@ -451,12 +397,7 @@ function tied(mode: GameMode = 'solo'): GameStateMachine {
   toPlay(m);
   goal(m, 'a');
   goal(m, 'b');
-  if (mode === 'hotseat') {
-    for (let i = 0; i < 3; i++) {
-      stroke(m, 'c');
-      stop(m, 'c');
-    }
-  } else m.tick(100);
+  m.tick(100);
   expect(m.state.phase).toBe('SCORE_PHASE');
   P(m, 'a').score = 200;
   P(m, 'b').score = 200;
@@ -488,16 +429,6 @@ describe('match end', () => {
     expect(after.state.phase).toBe('TIEBREAKER');
     after.setCupDistances({ a: 1, b: 3 });
     expect(after.state.ranking[0]).toBe('a');
-  });
-
-  it('runs a hot-seat tiebreaker by turns', () => {
-    const m = tied('hotseat');
-    expect([m.state.timeLeft, m.state.turn!.order]).toEqual([null, ['a', 'b']]);
-    stroke(m, 'a');
-    stop(m, 'a');
-    expect(m.state.turn!.playerId).toBe('b');
-    goal(m, 'b');
-    expect(m.state.ranking[0]).toBe('b');
   });
 
   it('goes straight to victory with awards, and rematch clears everything', () => {

@@ -27,6 +27,7 @@ interface CourseLayout {
   slopes: SlopeArea[];
   /** Perimeter pieces without a wall, axis-aligned. */
   openEdges: OpenEdge[];
+  deflectors: [number, number, number, number][];
   waypoints: Waypoint[];
 }
 
@@ -268,6 +269,15 @@ function buildCourse(layout: CourseLayout): CourseDefinition {
     if (!area) throw new Error(`${layout.id}: point ${p.x}, ${p.z} is over the void`);
     return { x: p.x, y: areaHeight(area, p.z), z: p.z };
   };
+  // Permanent obstacles share their transforms with the solver, preview and
+  // renderer. Only player objects are removable by bombs.
+  const gates = layout.deflectors.map(([x, z, endX, endZ]) => ({
+    from: { x, z }, to: { x: endX, z: endZ }, y: surfacePoint({ x, z }).y, height: 0.62, thickness: 0.4,
+  }));
+  const reserved = gates.map(({ from, to, thickness }) => ({
+    minX: Math.min(from.x, to.x) - thickness/2, maxX: Math.max(from.x, to.x) + thickness/2,
+    minZ: Math.min(from.z, to.z) - thickness/2, maxZ: Math.max(from.z, to.z) + thickness/2,
+  }));
   return {
     id: layout.id,
     name: layout.name,
@@ -277,8 +287,8 @@ function buildCourse(layout: CourseLayout): CourseDefinition {
     teeYaw: layout.teeYaw,
     cup: surfacePoint(layout.cup),
     surfaceMeshes: buildMeshes(layout),
-    walls: buildWalls(layout, grid),
-    noBuildZones: layout.slopes.map((s) => s.rect),
+    walls: [...buildWalls(layout, grid), ...gates],
+    noBuildZones: [...layout.slopes.map((s) => s.rect), ...reserved],
     waypoints: layout.waypoints,
     getSurfaceHeightAt: (x, z) => {
       const area = grid.at(x, z);
@@ -295,6 +305,7 @@ const yawTo = (from: Vec2, to: Vec2): number => Math.atan2(-(to.z - from.z), to.
 
 const meadow = buildCourse({
   id: 'meadow',
+  deflectors: [[-4.8, 2.8, -3.8, 1.15], [3.3, -0.75, 4.65, -2.35]],
   name: 'Солнечная поляна',
   description: 'Плавный изгиб, узкое место посередине и один открытый край',
   bounds: rect(-12, 12, -6, 6),
@@ -322,6 +333,7 @@ const meadow = buildCourse({
 
 const islands = buildCourse({
   id: 'islands',
+  deflectors: [[-6.7, -2.8, -5.8, -0.65], [4.1, 1.2, 4.85, 2.85]],
   name: 'Два острова',
   description: 'Два острова и мост без перил над пропастью',
   bounds: rect(-13, 13, -6, 6),
@@ -353,6 +365,7 @@ const islands = buildCourse({
 
 const bastion = buildCourse({
   id: 'bastion',
+  deflectors: [[-6.55, -4.65, -4.4, -5.25], [-3.6, 3.6, -2.9, 5.2], [2, 6.7, 3, 5.15]],
   name: 'Бастион',
   description: 'Старт на террасе, спуск и нижний двор с открытыми углами',
   bounds: rect(-11, 11, -9, 9),
