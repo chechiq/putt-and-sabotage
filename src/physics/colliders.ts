@@ -42,12 +42,33 @@ export function groundDesc(course: CourseDefinition): RAPIER.ColliderDesc {
   for (const mesh of course.surfaceMeshes) {
     const base = vertices.length / 3;
     for (const v of mesh.vertices) vertices.push(v);
-    for (const i of mesh.indices) indices.push(base + i);
+    // The visual well lives in one metre cell. Leave that cell to the eight
+    // convex rim pieces, so the solver never contacts a thin triangle lip.
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const triangle = mesh.indices.subarray(i, i + 3);
+      if (triangle.every(v => Math.abs(mesh.vertices[v * 3] - course.cup.x) <= 0.5
+        && Math.abs(mesh.vertices[v * 3 + 2] - course.cup.z) <= 0.5)) continue;
+      for (const v of triangle) indices.push(base + v);
+    }
   }
   const desc = RAPIER.ColliderDesc.trimesh(
     new Float32Array(vertices), new Uint32Array(indices), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES,
   );
   return asStatic(desc, MATERIALS.ground);
+}
+
+/** Extrude the eight sectors between the octagon and its one-metre cell. */
+export function cupRimDescs(cup: Vec3): RAPIER.ColliderDesc[] {
+  const rays = Array.from({ length: 8 }, (_, i) => {
+    const x = Math.cos(i * Math.PI / 4), z = Math.sin(i * Math.PI / 4);
+    const edge = 0.5 / Math.max(Math.abs(x), Math.abs(z));
+    return [CUP.octagonRadius, edge].flatMap(r => [x * r, 0, z * r, x * r, -CUP.depth, z * r]);
+  });
+  return rays.map((ray, i) => {
+    const hull = RAPIER.ColliderDesc.convexHull(new Float32Array([...ray, ...rays[(i + 1) % 8]]));
+    if (!hull) throw new Error('Invalid cup rim');
+    return asStatic(hull, MATERIALS.cupFloor).setTranslation(cup.x, cup.y, cup.z);
+  });
 }
 
 export function cupFloorDesc(cup: Vec3): RAPIER.ColliderDesc {

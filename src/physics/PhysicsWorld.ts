@@ -1,20 +1,20 @@
 /** Rapier-backed simulation of one course. Fixed step, deterministic for equal inputs, no rendering. */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BALL, CUP, HOP, MATERIALS, NEAR_MISS, PHYSICS, SHOT, TIMERS, TRAPS } from '../constants';
-import { clamp } from '../core/shared';
+import { clamp, yawOf } from '../core/shared';
 import type {
   AimPreview, BallCorrection, BallMode, BallState, CourseDefinition, DeathCause, IPhysicsWorld, PhysicsEvent,
   PhysicsTuning, PlayerId, PuckState, Quat, SurfaceType, TrapMotion, TrapState, Vec2, Vec3,
 } from '../types';
 import {
-  blackHoleDistance, blackHolePull, boostVelocity, bumperVelocity, inFanStream, inFlatZone, portalPartner, sawGap,
+  blackHoleDistance, blackHolePull, boostVelocity, bumperVelocity, fromTrapSpace, inFanStream, inFlatZone, portalPartner, sawGap,
   touchesCoin, touchesPortal, type TrapFrame,
 } from '../traps/effects';
 import { cannonShotCount, trapMotion } from '../traps/motion';
 import { bouncePuck, PuckPool } from '../traps/pucks';
 import { portalExit, previewShot } from './aimPreview';
 import {
-  ballDesc, cupFloorDesc, GROUPS, groundDesc, trapSolidDescs, wallDesc, windmillBladeDescs, windmillRotation,
+  ballDesc, cupFloorDesc, cupRimDescs, GROUPS, groundDesc, trapSolidDescs, wallDesc, windmillBladeDescs, windmillRotation, yawQuat,
 } from './colliders';
 import { obstacleContact, Terrain, type Obstacle } from './Terrain';
 
@@ -39,6 +39,7 @@ type ColliderInfo =
   | { kind: 'ground' }
   | { kind: 'obstacle'; obstacle: Obstacle }
   | { kind: 'windmill'; trap: TrapFrame }
+  | { kind: 'saw'; trap: TrapFrame }
   | { kind: 'ball'; ball: Ball };
 
 interface Ball {
@@ -83,7 +84,11 @@ interface Ball {
 }
 
 interface Coin { trap: TrapFrame; carrier: PlayerId | null }
-interface Windmill { trap: TrapFrame; body: RAPIER.RigidBody }
+interface MovingTrap { trap: TrapFrame; body: RAPIER.RigidBody }
+
+function bladePosition(trap: TrapFrame, time: number): Vec3 {
+  return fromTrapSpace(trap, { x: trapMotion('saw', time).offset, y: TRAPS.saw.bladeCenterY, z: 0 });
+}
 
 const zero = (): Vec3 => ({ x: 0, y: 0, z: 0 });
 const lengthOf = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
@@ -132,7 +137,8 @@ export class PhysicsWorld implements IPhysicsWorld {
   private readonly balls = new Map<PlayerId, Ball>();
   private readonly infos = new Map<number, ColliderInfo>();
   private trapColliders: RAPIER.Collider[] = [];
-  private windmills: Windmill[] = [];
+  private windmills: MovingTrap[] = [];
+  private saws: MovingTrap[] = [];
   private coins: Coin[] = [];
   private readonly pucks = new PuckPool();
   private events: PhysicsEvent[] = [];
@@ -158,6 +164,9 @@ export class PhysicsWorld implements IPhysicsWorld {
     this.queue = new RAPIER.EventQueue(true);
     this.terrain = new Terrain(course, []);
     this.infos.set(world.createCollider(groundDesc(course)).handle, { kind: 'ground' });
+    for (const desc of cupRimDescs(course.cup)) {
+      this.infos.set(world.createCollider(desc).handle, { kind: 'ground' });
+    }
     this.infos.set(world.createCollider(cupFloorDesc(course.cup)).handle, { kind: 'ground' });
     for (const wall of this.terrain.walls) {
       this.infos.set(world.createCollider(wallDesc(wall)).handle, { kind: 'obstacle', obstacle: wall });
@@ -171,15 +180,27 @@ export class PhysicsWorld implements IPhysicsWorld {
       this.infos.delete(collider.handle);
       world.removeCollider(collider, false);
     }
-    for (const mill of this.windmills) {
+    for (const mill of [...this.windmills, ...this.saws]) {
       for (let i = 0; i < mill.body.numColliders(); i++) this.infos.delete(mill.body.collider(i).handle);
       world.removeRigidBody(mill.body);
     }
     this.trapColliders = [];
     this.windmills = [];
+    this.saws = [];
     const terrain = new Terrain(old.course, traps);
     this.terrain = terrain;
     for (const trap of terrain.traps) {
+      if (trap.state.trapId === 'saw') {
+        const p = bladePosition(trap, this.time);
+        const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(p.x, p.y, p.z).setRotation(yawQuat(yawOf(trap.state.rot))));
+        const sensor = RAPIER.ColliderDesc.cylinder(TRAPS.saw.bladeThickness / 2, TRAPS.saw.bladeRadius)
+          .setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 })
+          .setSensor(true).setCollisionGroups(GROUPS.static);
+        this.infos.set(world.createCollider(sensor, body).handle, { kind: 'saw', trap });
+        this.saws.push({ body, trap });
+        continue;
+      }
       if (trap.state.trapId === 'windmill') {
         this.windmills.push(this.createWindmill(world, trap));
         continue;
@@ -197,7 +218,7 @@ export class PhysicsWorld implements IPhysicsWorld {
       .map((trap) => ({ trap, carrier: carriers.get(trap.state.uid) ?? null }));
   }
 
-  private createWindmill(world: RAPIER.World, trap: TrapFrame): Windmill {
+  private createWindmill(world: RAPIER.World, trap: TrapFrame): MovingTrap {
     const { position } = trap.state;
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
       .setTranslation(position.x, position.y, position.z)
@@ -337,6 +358,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     for (const { trap, body } of this.windmills) {
       body.setNextKinematicRotation(windmillRotation(trap.state, trapMotion('windmill', this.time).angle));
     }
+    for (const { trap, body } of this.saws) body.setNextKinematicTranslation(bladePosition(trap, this.time));
     world.step(queue);
 
     for (const ball of this.balls.values()) if (ball.mode === 'active') this.readBody(ball, world);
@@ -415,7 +437,8 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.q = copyQuat(ball.body.rotation());
     const wasGrounded = ball.grounded;
     const hit = world.castRayAndGetNormal(
-      new RAPIER.Ray(ball.p, { x: 0, y: -1, z: 0 }), R / 0.9 + BALL.groundProbe, true, undefined, GROUPS.groundProbe,
+      new RAPIER.Ray(ball.p, { x: 0, y: -1, z: 0 }), R / 0.9 + BALL.groundProbe, true,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, GROUPS.groundProbe,
     );
     // On a slope the vertical distance to the ground is longer than the radius.
     ball.grounded = hit !== null && hit.normal.y > 0.5 && hit.timeOfImpact <= R / hit.normal.y + BALL.groundProbe;
@@ -493,7 +516,9 @@ export class PhysicsWorld implements IPhysicsWorld {
 
   private onStaticContact(ball: Ball, other: ColliderInfo): void {
     if (ball.mode !== 'active') return;
-    if (other.kind === 'windmill') {
+    if (other.kind === 'saw') {
+      this.kill(ball, 'saw', other.trap);
+    } else if (other.kind === 'windmill') {
       this.touch(ball, other.trap, TOUCH_REFRESH);
     } else if (other.kind === 'obstacle') {
       const c = obstacleContact(other.obstacle, ball.p.x, ball.p.z);
@@ -940,6 +965,7 @@ export class PhysicsWorld implements IPhysicsWorld {
 
   setRoundTime(time: number): void {
     this.time = time;
+    for (const { trap, body } of this.saws) body.setTranslation(bladePosition(trap, time), true);
     // A jump is not motion: teleport the blades instead of sweeping them through the balls.
     for (const { trap, body } of this.windmills) {
       body.setRotation(windmillRotation(trap.state, trapMotion('windmill', time).angle), true);
@@ -959,6 +985,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     this.infos.clear();
     this.trapColliders = [];
     this.windmills = [];
+    this.saws = [];
     this.coins = [];
     this.pucks.clear();
     this.events = [];
