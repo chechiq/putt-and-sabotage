@@ -266,7 +266,7 @@ export class NetworkManager implements INetworkManager {
     if (now<this.nextSnapshot) return;
     this.nextSnapshot = now-this.nextSnapshot > step ? now+step : this.nextSnapshot+step;
     for (const link of this.links.values()) {
-      if (link.id && link.stream && link.stream.dataChannel.bufferedAmount<32768) send(link.stream,snapshot);
+      if (link.id && link.stream?.open && link.stream.dataChannel.bufferedAmount<32768) send(link.stream,snapshot);
     }
   }
   sendAction(action: PlayerAction): void {
@@ -288,9 +288,13 @@ export class NetworkManager implements INetworkManager {
     this.broadcast({type:'bye'});
     const peer=this.peer;
     this.peer=undefined;
+    // Closing a PeerJS connection removes it from its owning array. Close both
+    // channels explicitly before destroy(), which iterates that same array.
+    const host=this.host;
     this.host=undefined;
-    for (const link of this.links.values()) clearTimeout(link.expiry);
-    this.links.clear();
+    host?.control?.close();
+    host?.stream?.close();
+    for (const [key,link] of this.links) this.drop(key,link);
     peer?.destroy();
     this.buffer.clear();
     this.nextGhost=this.nextSnapshot=0;
