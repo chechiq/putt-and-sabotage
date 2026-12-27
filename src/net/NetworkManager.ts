@@ -81,7 +81,7 @@ export class NetworkManager implements INetworkManager {
     if (this.role!=='offline') this.leave();
     this.role='host';
     this.localPlayerId='p1';
-    this.players=[{...profile,id:'p1',bot:null}];
+    if (!this.players.length) this.players=[{...profile,id:'p1',bot:null}];
     await this.connect(settings,profile,handlers);
     return this.roomCode!;
   }
@@ -165,7 +165,7 @@ export class NetworkManager implements INetworkManager {
 
   private connectGuest(peer: Peer,profile: PlayerProfile): void {
     const address=NET.peerPrefix+this.roomCode;
-    const control=peer.connect(address,{label:CONTROL,reliable:true,serialization:'json'});
+    const control=peer.connect(address,{label:CONTROL,reliable:true,serialization:'binary'});
     const stream=peer.connect(address,{label:STREAM,reliable:false,serialization:'json'});
     const link=this.host={control,stream};
     const lost=()=>{ if (this.host===link) this.fail(this.waiting?'timeout':'host_left'); };
@@ -264,7 +264,7 @@ export class NetworkManager implements INetworkManager {
   sendSnapshot(snapshot: Snapshot): void {
     const now=performance.now(), step=1000/NET.snapshotHz;
     if (now<this.nextSnapshot) return;
-    this.nextSnapshot=Math.max(now,this.nextSnapshot+step*.5)+step*.5;
+    this.nextSnapshot = now-this.nextSnapshot > step ? now+step : this.nextSnapshot+step;
     for (const link of this.links.values()) {
       if (link.id && link.stream && link.stream.dataChannel.bufferedAmount<32768) send(link.stream,snapshot);
     }
