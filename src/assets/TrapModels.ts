@@ -57,7 +57,32 @@ function ramp(root: T.Group, maps: ProceduralTextures) {
   trim.attach(root, paint());
 }
 
-function pad(root: T.Group, id: 'boost' | 'glue' | 'ice') {
+function puddle(root:T.Group) {
+  // A rippled superellipse still reads as covering the full two by two sensor.
+  const shape=new T.Shape();
+  for(let i=0;i<80;i++) {
+    const a=TAU*i/80;
+    const r=(.91+.045*Math.sin(7*a)+.027*Math.sin(11*a+.3))/Math.pow(Math.cos(a)**6+Math.sin(a)**6,1/6);
+    const x=r*Math.cos(a), z=r*Math.sin(a);
+    if(i===0) shape.moveTo(x,z); else shape.lineTo(x,z);
+  }
+  shape.closePath();
+  const syrup = new T.MeshStandardMaterial({color:0xff8700,roughness:.095,metalness:.18});
+  mesh(root,relief(shape,.103,.05).scale(1,1,.5).rotateX(-Math.PI/2),syrup,0,.01);
+  const mat=paint(.11,.12);
+  for(let n=0;n<3;n++) {
+    const bubbles=new Sculpt();
+    for(let i=0;i<4;i++) {
+      const a=i*TAU/4+n*.45, radius=.33+.2*n, r=.055+((i+n)%3)*.033;
+      const x=Math.cos(a)*radius, z=Math.sin(a)*radius;
+      bubbles.orb(r,0xffbb15,x,0,z);
+      bubbles.orb(r*.23,ivory,x+.4*r,.76*r,z+.36*r);
+    }
+    bubbles.attach(root,mat,0,.031).name='bubble'+n;
+  }
+}
+
+function pad(root: T.Group, id: 'boost' | 'ice') {
   const {w,d} = TRAP_SPECS[id].footprint;
   if (id === 'boost') {
     const base = new Sculpt();
@@ -70,27 +95,18 @@ function pad(root: T.Group, id: 'boost' | 'glue' | 'ice') {
     mesh(root, new T.PlaneGeometry(1.87,.78).rotateX(-Math.PI/2), energy('boost',0x00e5c4), 0,.048).name='fx';
     return;
   }
-  const ice = id === 'ice';
   const h = TRAPS[id].height;
-  const slab = new T.MeshStandardMaterial({color: ice ? 0x54d8ff : 0xff9213, roughness: .12, transparent: true, opacity: .89});
+  const slab = new T.MeshStandardMaterial({color: 0x54d8ff, roughness: .12, transparent: true, opacity: .89});
   const outline = rounded(w, .34, d, .17).scale(1,h/.34,1);
   mesh(root, outline, slab, 0, h/2).castShadow = false;
   const trim = new Sculpt();
-  if (ice) {
-    for (const x of [-.6,-.47,.38,.45,.61]) {
-      trim.box(.052,.004,.8 + x*.4,0xcbfaff,x, h+.003,0).rotateY(-.58);
-    }
-    for (const x of [-.73,.65]) {
-      for (let i = 0; i < 3; i++) trim.box(.28,.005,.028,ivory,0,h+.004).rotateY(i*Math.PI/3).translate(x,0,x*.92);
-    }
-  } else {
-    for (let i = 0; i < 14; i++) {
-      const x = Math.sin(i*3.5)*.8, z = Math.cos(i*5)*.8;
-      trim.ring(.055+i*.002, .009, 0xffdd62, h).translate(x,0,z);
-      trim.orb(.055+i*.002,gold,x,h,z);
-    }
+  for (const x of [-.6,-.47,.38,.45,.61]) {
+    trim.box(.052,.004,.8 + x*.4,0xcbfaff,x, h+.003,0).rotateY(-.58);
   }
-  trim.attach(root,paint(.14)).name = ice ? 'glints' : 'bubbles';
+  for (const x of [-.73,.65]) {
+    for (let i = 0; i < 3; i++) trim.box(.28,.005,.028,ivory,0,h+.004).rotateY(i*Math.PI/3).translate(x,0,x*.92);
+  }
+  trim.attach(root,paint(.14)).name = 'glints';
 }
 
 function bumper(root: T.Group) {
@@ -107,27 +123,130 @@ function bumper(root: T.Group) {
   body.attach(root,paint(.23)).name='spring';
 }
 
+function springPad(root:T.Group) {
+  const body=new Sculpt();
+  body.cyl(.46,.036,ink,.018,.48);
+  body.ring(.44,.019,gold,.024);
+  body.attach(root,paint());
+  const wire:Point[]=Array.from({length:61},(_,i)=>[
+    .335*Math.sin(i*TAU/20),i*.008,.335*Math.cos(i*TAU/20),
+  ]);
+  const coil=mesh(root,path(wire,.038,84),new T.MeshStandardMaterial({color:0xffc91b,metalness:.18}),0,.035);
+  coil.scale.y=.18;
+  coil.name='coil';
+  const top=new Sculpt();
+  top.cyl(.421,.038,teal,0);
+  top.ring(.42,.033,0x68ffb6,.004);
+  for (const x of [-.132,.067]) {
+    for (const s of [-1,1]) top.box(.273,.014,.078,ivory).rotateY(s*.99).translate(x,.024,s*.097);
+  }
+  top.attach(root,paint(.24),0,.121).name='trampoline';
+}
+
+function piston(root:T.Group,maps:ProceduralTextures) {
+  const {gloveCenter:{x,y},hx,hy,hz}=TRAPS.piston;
+  mesh(root,rounded(.56,.62,.8,.059),new T.MeshStandardMaterial({map:maps.hazard}),-.2,.31);
+  const body=new Sculpt();
+  for(const z of [-.332,.332]) {
+    body.box(.57,.633,.118,ink,-.2,.317,z);
+    for (const u of [-.38,-.04]) body.orb(.034,steel,u,.638,z,false);
+  }
+  body.cyl(.243,.095,steel,0).rotateZ(-Math.PI/2).translate(.059,y,0);
+  body.attach(root,paint(.31,.28));
+  const rod=new T.CylinderGeometry(.098,.098,1,16).rotateZ(Math.PI/2).translate(.5,0,0);
+  const shaft=mesh(root,rod,new T.MeshStandardMaterial({color:0xb6cdee,metalness:.55}),0,y);
+  shaft.name='shaft';
+  shaft.scale.x=x;
+  const glove=new Sculpt();
+  glove.box(hx*1.67,hy*2,hz*1.85,cherry,.031,0,-.021,.151);
+  glove.box(.136,.35,.47,0x991534,-.151,0,0,.053);
+  glove.box(.056,.373,.49,ivory,-.153);
+  glove.orb(.136,0xe01237,-.012,-.093,.261);
+  glove.piece(relief(star(.107),.018,.006).rotateY(Math.PI/2),ivory,hx-.004,0,-.024);
+  glove.attach(root,paint(.3),x,y).name='glove';
+  mesh(root,rounded(.21,.045,.36),new T.MeshStandardMaterial({color:gold,emissive:0xff4c00}),-.2,.637).name='warning';
+}
+
+function spikes(root:T.Group,maps:ProceduralTextures) {
+  const {height}=TRAPS.spike_trap;
+  mesh(root,rounded(.992,.031,.992,.015),new T.MeshStandardMaterial({map:maps.hazard}),0,.015);
+  const grate=new Sculpt(), teeth=new Sculpt(), lights=new Sculpt();
+  grate.box(.859,.035,.859,steel,0,.018);
+  for(let i=0;i<4;i++) {
+    lights.box(.07,.012,.59,0xff9500,.451,.035).rotateY(i*TAU/4);
+    for(let j=0;j<4;j++) {
+      const x=(i-1.5)*.206,z=(j-1.5)*.206;
+      grate.cyl(.092,.012,ink,.033,.092,10).translate(x,0,z);
+      teeth.cyl(.004,height,0xe3f6fe,height/2,.095,7).translate(x,0,z);
+      teeth.cyl(.067,.038,cherry,.054,.086,7).translate(x,0,z);
+    }
+  }
+  grate.attach(root,paint(.48,.35));
+  teeth.attach(root,paint(.21,.43)).name='spikes';
+  const lamp=paint();
+  lamp.emissive.setHex(0xff4900);
+  lights.attach(root,lamp).name='warning';
+}
+
 function fan(root:T.Group, maps:ProceduralTextures) {
   const frame = new Sculpt();
   mesh(root,rounded(.5,.16,.9),new T.MeshStandardMaterial({map:maps.hazard}),-.1,.08);
-  frame.cyl(.445,.39,ink,0).rotateZ(-Math.PI/2).translate(-.12,.55,0);
-  frame.ring(.397,.052,teal,0).rotateZ(Math.PI/2).translate(.073,.55,0);
-  frame.ring(.415,.03,steel,0).rotateZ(Math.PI/2).translate(-.285,.55,0);
+  frame.cyl(.375,.24,ink,0).rotateZ(-Math.PI/2).translate(-.21,.55,0);
+  frame.lathe([[.366,-.29],[.409,-.23],[.415,-.036],[.45,.059],[.45,.1],[.39,.103],[.35,-.091]],teal)
+    .rotateZ(-Math.PI/2).translate(0,.55,0);
+  frame.ring(.409,.045,0xffdb14,0).rotateZ(Math.PI/2).translate(.108,.55,0);
+  frame.ring(.367,.031,steel,0).rotateZ(Math.PI/2).translate(-.313,.55,0);
+  for(let i=0;i<8;i++) {
+    frame.box(.091,.059,.093,gold,-.189,0,.4).rotateX(i*TAU/8).translate(0,.55,0);
+    frame.box(.026,.019,.36,steel,-.336,0,.178).rotateX(i*TAU/8).translate(0,.55,0);
+  }
   frame.attach(root,paint());
   const rotor = new Sculpt();
   for(let i=0;i<5;i++) {
-    rotor.orb(.15,ivory).scale(.19,.62,1).translate(0,.045,.211).rotateX(i*TAU/5);
+    rotor.orb(.16,ivory).scale(.21,.6,1).rotateZ(.5).translate(0,.045,.212).rotateX(i*TAU/5);
   }
   rotor.orb(.09,gold);
-  rotor.attach(root,paint(),.107,.55).name='rotor';
+  rotor.attach(root,paint(),.041,.55).name='rotor';
   const streaks = new Sculpt();
-  for(let i=0;i<4;i++) {
-    const ripple:Point[]=Array.from({length:10},(_,j)=>[j*.18,Math.sin(j*.5+i)*.08,.38]);
-    streaks.piece(path(ripple,.015).rotateX(i*TAU/4),ivory);
+  const {windLength:length,windWidth:width}=TRAPS.fan;
+  for(let i=0;i<6;i++) {
+    const a=TAU*i/6;
+    const ripple:Point[]=Array.from({length:19},(_,j)=>{
+      const u=j/18, radius=.297+(width/2-.31)*Math.min(u*3,1);
+      return [u*length,.56+.17*u+Math.sin(a)*radius+.038*Math.sin(i+j),Math.cos(a)*radius];
+    });
+    streaks.piece(path(ripple,.014,32),0xffffff);
   }
-  const mat = paint();
-  mat.transparent=true; mat.opacity=.48; mat.depthWrite=false;
-  streaks.attach(root,mat,.2,.6).name='air';
+  for(let j=0;j<6;j++) {
+    for(const dir of [-1,1]) {
+      streaks.box(.55,.009,.094,0x60ffff).rotateY(dir*.93).translate((j+.5)*length/6,.017,dir*.198);
+    }
+  }
+  const mat=new T.ShaderMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,uniforms:{t:{value:0}},
+    vertexShader:`
+      varying vec3 v;
+      varying vec3 tint;
+      void main(){
+        v=position;
+        tint=color;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);
+      }`,
+    fragmentShader:`
+      uniform float t;
+      varying vec3 v;
+      varying vec3 tint;
+      void main(){
+        float u=fract(v.x*.49-t*1.65+v.z*.24);
+        float wake=smoothstep(.03,.61,u)*(1.-smoothstep(.61,.74,u));
+        float arrow=1.-step(.03,v.y);
+        gl_FragColor=vec4(tint*(1.+wake),.15+.62*wake+.18*arrow);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const stream=streaks.attach(root,mat,.15);
+  stream.name='air';
+  stream.castShadow=false;
 }
 
 function windmill(root:T.Group, maps:ProceduralTextures) {
@@ -196,11 +315,27 @@ function portal(root:T.Group, orange:boolean) {
 }
 
 function singularity(root:T.Group) {
-  mesh(root,new T.SphereGeometry(.245,32,20),new T.MeshBasicMaterial({color:0x0c041d}),0,.28);
+  mesh(root,new T.SphereGeometry(.267,32,20),new T.MeshBasicMaterial({color:0x070016}),0,.28);
   const disk=mesh(root,new T.CircleGeometry(.775,64),energy('void',0xc139ff),0,.28);
   disk.rotation.set(-1.28,.19,.25);
   disk.name='fx';
   disk.castShadow=false;
+  const streaks=new Sculpt();
+  for(let i=0;i<6;i++) {
+    streaks.piece(new T.TorusGeometry(.35+i*.056,.015,6,24,1.78).rotateZ(i*2.7),[0xfffaf3,0xff963a,0xff3dcd][i%3]);
+  }
+  const orbits=streaks.attach(root,new T.MeshBasicMaterial({vertexColors:true}),0,.28);
+  orbits.rotation.copy(disk.rotation);
+  orbits.name='orbits';
+  orbits.castShadow=false;
+  const ring=new Sculpt();
+  for(let i=0;i<48;i++) {
+    ring.piece(new T.RingGeometry(TRAPS.blackhole.pullRadius-.031,TRAPS.blackhole.pullRadius,4,1,i*TAU/48,.079)
+      .rotateX(-Math.PI/2),0xffa0ff);
+  }
+  const radius=ring.attach(root,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.61,depthWrite:false}),0,.019);
+  radius.name='gravity';
+  radius.castShadow=false;
 }
 
 function coin(root:T.Group) {
@@ -230,8 +365,12 @@ export function trapTemplate(id: TrapId, maps: ProceduralTextures, variant:boole
   const root = new T.Group();
   switch(id) {
     case 'ramp': ramp(root,maps); break;
-    case 'boost': case 'ice': case 'glue': pad(root,id); break;
+    case 'boost': case 'ice': pad(root,id); break;
+    case 'glue': puddle(root); break;
     case 'bumper': bumper(root); break;
+    case 'spring_pad': springPad(root); break;
+    case 'piston': piston(root,maps); break;
+    case 'spike_trap': spikes(root,maps); break;
     case 'fan': fan(root,maps); break;
     case 'windmill': windmill(root,maps); break;
     case 'saw': saw(root,maps); break;
@@ -249,7 +388,7 @@ export function animateTrap(root:T.Object3D) {
   const parts = new Map<string,T.Mesh<T.BufferGeometry,T.Material>>();
   root.traverse(o=>{ if(o instanceof T.Mesh && o.name) parts.set(o.name,o); });
   const privateMats:T.Material[]=[];
-  for(const name of ['spring','alarm','fx','shock']) {
+  for(const name of ['spring','alarm','fx','shock','air','warning']) {
     const m=parts.get(name);
     if(m) { m.material=m.material.clone(); privateMats.push(m.material); }
   }
@@ -260,15 +399,29 @@ export function animateTrap(root:T.Object3D) {
     update(motion:TrapMotion,t:number) {
       now=t;
       const pulse=Math.max(0,1-Math.abs(t-pulseAt)*4);
+      const lift=.395*pulse*Math.sin((1-pulse)*Math.PI*1.08)*1.58;
       for(const [name,part] of parts) {
         switch(name) {
+          case 'trampoline': part.position.y=.121+lift; break;
+          case 'coil': part.scale.y=.18+lift/.48; break;
+          case 'glove':
+            part.position.x=TRAPS.piston.gloveCenter.x+motion.offset;
+            part.position.z=.026*motion.telegraph*Math.sin(t*84);
+            break;
+          case 'shaft': part.scale.x=TRAPS.piston.gloveCenter.x+motion.offset; break;
+          case 'spikes': part.visible=motion.offset>0; break;
+          case 'warning':
+            if(part.material instanceof T.MeshStandardMaterial) {
+              part.material.emissiveIntensity=motion.telegraph>0?1.5+1.4*Math.cos(motion.telegraph*TAU*3):0;
+            }
+            break;
           case 'rotor': part.rotation.x=motion.angle; break;
-          case 'air': part.position.x=.24+(t*3)%2.86; part.rotation.x=t; break;
+          case 'orbits': part.rotation.z=.25+t*2.9; break;
           case 'mill': part.rotation.y=motion.angle; break;
           case 'blade': part.rotation.z=motion.angle; part.position.x=motion.offset; break;
           case 'muzzle': part.position.x=-pulse*.14; break;
           case 'alarm': if (part.material instanceof T.MeshStandardMaterial) part.material.emissiveIntensity=motion.telegraph*5; break;
-          case 'fx': if (part.material instanceof T.ShaderMaterial && part.material.uniforms.t) part.material.uniforms.t.value=t+pulse*.11; break;
+          case 'air': case 'fx': if (part.material instanceof T.ShaderMaterial && part.material.uniforms.t) part.material.uniforms.t.value=t+pulse*.11; break;
           case 'coin': part.position.y=TRAPS.goldCoin.hoverHeight+.044*Math.sin(t*3); part.rotation.y=t*2.7; break;
           case 'spark': part.rotation.z=t*6; part.scale.setScalar(.9+.25*Math.sin(t*28)); break;
           case 'shock': part.scale.setScalar(1+t%1); part.material.opacity=1-t%1; break;
@@ -276,10 +429,9 @@ export function animateTrap(root:T.Object3D) {
             part.scale.set(1+.25*pulse,1-.34*pulse,1+.25*pulse);
             if (part.material instanceof T.MeshStandardMaterial) part.material.emissive.setRGB(pulse,.23*pulse,.06*pulse);
             break;
-          case 'bubbles': {
-            const phase=t*1.4%1;
-            part.position.y=phase*.138;
-            part.scale.y=.25+Math.sin(phase*Math.PI);
+          case 'bubble0': case 'bubble1': case 'bubble2': {
+            const phase=(t*.77+Number(name.at(-1))/3)%1;
+            part.scale.y=.01+1.23*T.MathUtils.smoothstep(phase,0,.86)*(1-T.MathUtils.smoothstep(phase,.86,1));
             break;
           }
         }

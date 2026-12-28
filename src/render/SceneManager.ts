@@ -260,7 +260,7 @@ export class SceneManager implements ISceneManager {
       g.model.root.rotation.y = yawOf(v.rot);
       if (v.valid!==null) {
         focus = pos;
-        if (['boost','ramp','portal','fan','cannon'].includes(v.trapId)) {
+        if (['boost','ramp','portal','fan','cannon','piston','spring_pad'].includes(v.trapId)) {
           this.facing.visible=true;
           this.facing.position.copy(pos);
           this.facing.position.y+=.16;

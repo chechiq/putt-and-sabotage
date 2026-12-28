@@ -1,6 +1,6 @@
 /**
- * The three courses. Each one is described by rectangles on the 1 m grid; the surface trimesh, the perimeter
- * walls and the height lookup are derived from the same cells, so physics, rendering and rules always agree.
+ * The putting surface, exposed edges and rebound walls drive both rendering and simulation.
+ * Most layouts use a metre grid. The Colosseum uses four radial slopes with diagonal seams.
  */
 import { COURSE, CUP } from '../constants';
 import type {
@@ -10,7 +10,7 @@ import type {
 /** Rows per metre on a slope: fine facets keep the ball glued to the curve. */
 const SLOPE_ROWS = 8;
 
-interface FlatArea { rect: Rect; y: number; surface: SurfaceType }
+interface FlatArea { rect: Rect; y: number; surface: SurfaceType; overhangZ?: number }
 /** Descends or climbs along Z with a smoothstep profile. */
 interface SlopeArea { rect: Rect; yAtMinZ: number; yAtMaxZ: number; surface: SurfaceType }
 interface OpenEdge { from: Vec2; to: Vec2 }
@@ -61,9 +61,11 @@ class AreaGrid {
   private readonly depth: number;
   private readonly cells: (Area | null)[];
   private readonly bounds: Rect;
+  private readonly overhangs: FlatArea[];
 
   constructor(bounds: Rect, areas: Area[]) {
     this.bounds = bounds;
+    this.overhangs = areas.filter((a): a is FlatArea => !isSlope(a) && !!a.overhangZ);
     this.width = bounds.maxX - bounds.minX;
     this.depth = bounds.maxZ - bounds.minZ;
     this.cells = new Array<Area | null>(this.width * this.depth).fill(null);
@@ -88,6 +90,10 @@ class AreaGrid {
     const cz = Math.floor(z);
     const area = this.cell(cx, cz);
     if (area) return area;
+    for (const deck of this.overhangs) {
+      const { minX, maxX, minZ, maxZ } = deck.rect;
+      if (x >= minX && x <= maxX && z >= minZ-deck.overhangZ! && z <= maxZ+deck.overhangZ!) return deck;
+    }
     // A point exactly on the far border still belongs to the surface.
     const onX = x === cx;
     const onZ = z === cz;
@@ -131,6 +137,10 @@ class MeshBuilder {
     const d = this.vertex(maxX, y0, minZ);
     this.floorTriangle(a, b, c);
     this.floorTriangle(a, c, d);
+  }
+
+  triangle(a: Vec3, b: Vec3, c: Vec3): void {
+    this.floorTriangle(this.vertex(a.x,a.y,a.z), this.vertex(b.x,b.y,b.z), this.vertex(c.x,c.y,c.z));
   }
 
   /** A 1 m cell with the octagonal cup opening and its well. The cup floor is a separate physics box. */
@@ -185,7 +195,13 @@ function buildMeshes(layout: CourseLayout): SurfaceMesh[] {
     for (let cx = flat.rect.minX; cx < flat.rect.maxX; cx++) {
       for (let cz = flat.rect.minZ; cz < flat.rect.maxZ; cz++) {
         if (cx === cupCx && cz === cupCz) builder.cupCell(cx, cz, flat.y, layout.cup);
-        else builder.quad(cx, cx + 1, cz, cz + 1, flat.y, flat.y);
+        else {
+          // Wooden planks can extend past both exposed lips of the last buildable cells.
+          const extra = flat.overhangZ ?? 0;
+          const z0 = cz === flat.rect.minZ ? cz-extra : cz;
+          const z1 = cz+1 === flat.rect.maxZ ? cz+1+extra : cz+1;
+          builder.quad(cx, cx + 1, z0, z1, flat.y, flat.y);
+        }
       }
     }
   }
@@ -397,4 +413,92 @@ const bastion = buildCourse({
   ],
 });
 
-export const COURSES: Record<CourseId, CourseDefinition> = { meadow, islands, bastion };
+const fork = buildCourse({
+  id: 'fork',
+  name: 'Развилка',
+  description: 'Идите в обход по широкой дорожке или рискните на узком мостике без перил',
+  bounds: rect(-13,13,-7,7),
+  tee: { x:-10.5, z:3.5 }, teeYaw: 0,
+  cup: { x:10.5, z:3.5 },
+  flats: [
+    { rect: rect(-13,-5,-7,7), y:0, surface:'grass' },
+    { rect: rect(5,13,-7,7), y:0, surface:'grass' },
+    { rect: rect(-5,5,-7,-2), y:0, surface:'grass' },
+    { rect: rect(-5,5,2,4), overhangZ:.1, y:0, surface:'wood' },
+  ],
+  slopes: [],
+  deflectors: [[-3.2,-5.9,-2.8,-5.9],[-.2,-3.15,.2,-3.15],[2.8,-5.9,3.2,-5.9]],
+  openEdges: [
+    { from:{x:-5,z:2}, to:{x:5,z:2} },
+    { from:{x:-5,z:4}, to:{x:5,z:4} },
+    { from:{x:-5,z:1}, to:{x:-5,z:5} },
+    { from:{x:5,z:1}, to:{x:5,z:5} },
+  ],
+  waypoints: [
+    wp('tee',-10.5,3.5,['tee'],['upperIn','bridgeIn']),
+    wp('upperIn',-7,-4.5,[],['lane']),
+    wp('lane',0,-4.5,['choke'],['upperOut']),
+    wp('upperOut',7,-4.5,[],['cup']),
+    wp('bridgeIn',-5.6,3,['edge'],['bridge']),
+    wp('bridge',0,3,['choke','gap','edge'],['bridgeOut']),
+    wp('bridgeOut',5.6,3,['edge'],['cup']),
+    wp('cup',10.5,3.5,['cup'],[]),
+  ],
+});
+fork.exposedEdges = [1.9,4.1].map(z => ({ a:{x:-5,z}, b:{x:5,z} }));
+for (const x of [-5,5]) {
+  fork.exposedEdges.push({a:{x,z:1},b:{x,z:1.9}}, {a:{x,z:4.1},b:{x,z:5}});
+}
+
+/** Four mitred ramps join a square podium to the octagonal arena, with no vertical lips. */
+function arena(): CourseDefinition {
+  const mesh = new MeshBuilder();
+  const cup = { x:0, y:.7, z:0 };
+  mesh.cupCell(-.5,-.5,cup.y,cup);
+  const walls: WallSegment[] = [];
+  const edges: NonNullable<CourseDefinition['exposedEdges']> = [];
+  const slope: SlopeArea = { rect:rect(-5,5,2,5), yAtMinZ:cup.y, yAtMaxZ:0, surface:'grass' };
+  for (let side=0;side<4;side++) {
+    const turn = (x:number,z:number):Vec2 => {
+      for (let i=0;i<side;i++) [x,z]=[-z,x];
+      return {x,z};
+    };
+    const point = (x:number,z:number):Vec3 => ({...turn(x,z), y:slopeHeight(slope,z)});
+    const strip = (r0:number,r1:number) => {
+      const a=point(-Math.min(r0,5),r0), b=point(Math.min(r0,5),r0);
+      const c=point(-Math.min(r1,5),r1), d=point(Math.min(r1,5),r1);
+      mesh.triangle(a,b,c);
+      mesh.triangle(c,b,d);
+    };
+    strip(.5,2);
+    for (let i=0;i<3*SLOPE_ROWS;i++) strip(2+i/SLOPE_ROWS,2+(i+1)/SLOPE_ROWS);
+    strip(5,9);
+    mesh.triangle(point(5,5),point(5,9),{...turn(9,5),y:0});
+    const z=9+COURSE.wallThickness/2;
+    walls.push({from:turn(-5,z), to:turn(5,z), y:0, height:COURSE.wallHeight, thickness:COURSE.wallThickness});
+    edges.push({a:turn(5,9), b:turn(9,5)});
+  }
+  const inside = (x:number,z:number) => Math.max(Math.abs(x),Math.abs(z))<=9 && Math.abs(x)+Math.abs(z)<=14;
+  return {
+    id:'coliseum', name:'Колизей', description:'Четыре подъёма к центральной лунке и четыре обрыва по углам',
+    bounds:rect(-9,9,-9,9), tee:{x:-7.5,y:0,z:0}, teeYaw:0, cup,
+    walls, exposedEdges:edges, surfaceMeshes:[mesh.build('grass',0)],
+    noBuildZones:[rect(-5,5,2,5), rect(-5,5,-5,-2), rect(2,5,-2,2), rect(-5,-2,-2,2)],
+    waypoints:[
+      wp('tee',-7.5,0,['tee'],['west','nw','sw']),
+      wp('west',-5.5,0,['choke','slope'],['cup']),
+      wp('nw',-5.8,-5.8,['edge'],['north']),
+      wp('north',0,-5.5,['choke','slope'],['cup','ne']),
+      wp('ne',5.8,-5.8,['edge'],['east']),
+      wp('sw',-5.8,5.8,['edge'],['south']),
+      wp('south',0,5.5,['choke','slope'],['cup','se']),
+      wp('se',5.8,5.8,['edge'],['east']),
+      wp('east',5.5,0,['choke','slope'],['cup']),
+      wp('cup',0,0,['cup'],[]),
+    ],
+    getSurfaceHeightAt:(x,z) => inside(x,z) ? slopeHeight(slope,Math.max(Math.abs(x),Math.abs(z))) : null,
+    getBaseSurfaceAt:(x,z) => inside(x,z) ? 'grass' : null,
+  };
+}
+
+export const COURSES: Record<CourseId, CourseDefinition> = { meadow, islands, bastion, fork, coliseum:arena() };

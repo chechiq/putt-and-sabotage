@@ -63,26 +63,79 @@ function puttingGreen(course: CourseDefinition, root: T.Group, maps: ProceduralT
   chalk.attach(root,paint());
 }
 
+/** Bake the prop around the exact local axis of the permanent rebound collider. */
+function deflector(theme: CourseDefinition['id'], length: number, h: number, w: number) {
+  const p = new Sculpt();
+  if (theme === 'meadow') {
+    p.box(length,.17,w,0x944830,0,.085);
+    p.box(length,.07,w,0xe68c47,0,.17);
+    p.box(length-.02,h-.19,w,0x106443,0,(h+.19)/2,0,.09);
+    const count=Math.ceil(length/.24);
+    for(let i=0;i<count;i++) {
+      const x=(length-.24)*(i/(count-1)-.5);
+      p.box(.25,.33,w,i%3===0?0x32aa45:0x59bc38,x,h-.165,0,.085);
+      p.orb(.119,0x83de45,x,h-.066,.024*Math.sin(i*3),false).scale(1,1,1.3);
+      if(i%3===1) p.piece(flower(gold).scale(.7,.7,.7),ivory,x,h+.037,.04);
+    }
+  } else if (theme === 'bastion') {
+    const stones=[0xbba991,0xeacfaa,0xc79c73,0xdebd93];
+    p.box(length-.05,h-.035,w-.055,0x644554,0,h/2);
+    for(let row=0;row<3;row++) {
+      const count = row===1?4:5;
+      for(let j=0;j<count;j++) {
+        p.box(length/count-.012,h/3-.01,w-.032,stones[(row+j)%4],length*((j+.5)/count-.5),h*(row+.5)/3,0,.023);
+      }
+    }
+    for(const dir of [-1,1]) {
+      const x=dir*(length-w)/2;
+      p.box(w,.1,w,0xffdb9c,x,.05);
+      p.box(w,.11,w,0xffdb9c,x,h-.055);
+      p.box(.076,.2,.39,0x513744,x,.315);
+      for(const dz of [-1,1]) p.box(.12,.104,.116,0xd79959,x,h+.04,.135*dz);
+    }
+    p.box(.225,.235,w,0x8c2941,0,h-.19);
+    p.box(.12,.12,w+.006,gold).rotateZ(Math.PI/4).translate(0,h-.19,0);
+  } else {
+    // Cross-beams are separate from the posts so a short gate can be a single bollard.
+    if(length>w+.2) {
+      for (let i=0;i<2;i++) p.box(length-w,.23,w*.8,i?0xc4783e:0x9e4b2d,0,.149+i*.25,0,.039);
+    }
+    for(const x of length>w+.2?[-(length-w)/2,(length-w)/2]:[0]) {
+      p.box(w,h,w,0x8f462c,x,h/2,0,.048);
+      p.box(w-.057,.022,w-.057,0xffbc66,x,h,0,.011);
+      for(const yy of [.103,h-.119]) {
+        p.box(w+.016,.09,w+.016,0x3e4655,x,yy,0,.024);
+        for(const z of [-1,1]) p.orb(.036,gold,x,yy,z*w/2,false);
+      }
+    }
+  }
+  return p.bake();
+}
+
 /** Dressed wooden rails follow the colliders, including the stepped sides of the downhill path. */
 function fences(course: CourseDefinition, root: T.Group, maps: ProceduralTextures) {
   const rails: T.BufferGeometry[] = [];
   const trim = new Sculpt();
+  const gates:T.BufferGeometry[]=[];
   for(const {from,to,height:h,thickness:w,y} of course.walls) {
     const length = Math.hypot(to.x-from.x,to.z-from.z);
     const n = Math.ceil(length/2.5);
     const x = (to.x+from.x)/2, z = (to.z+from.z)/2;
     const turn = Math.atan2(from.z-to.z,to.x-from.x);
     if(w>COURSE.wallThickness) {
-      // Internal gates sit inside the putting surface. Keep their paint inside the collider.
-      trim.box(length-.462,h,w,0x126b83,0,h/2,0,.022).rotateY(turn).translate(x,y,z);
-      for(const sign of [-1,1]) {
-        const cap = sign*(length/2-.117);
-        trim.box(.234,h,w,cherry,cap,h/2,0,.022).rotateY(turn).translate(x,y,z);
-        trim.box(.12,h+.001,w+.001,ivory,cap-sign*.16,h/2,0,.015).rotateY(turn).translate(x,y,z);
-      }
-      for(let j=0;j<n*2;j++) {
-        const u=(j+.5)/(2*n)-.5;
-        trim.box(.14,.009,.078,gold,u*(length-.64),h,0,.004).rotateY(turn).translate(x,y,z);
+      gates.push(deflector(course.id,length,h,w).rotateY(turn).translate(x,y,z));
+      continue;
+    }
+    if(course.id==='coliseum') {
+      for (let j=0;j<10;j++) {
+        const u=(j-4.5)*length/10;
+        const at=(g:T.BufferGeometry)=>g.rotateY(turn).translate(x,y,z);
+        at(trim.box(length/10-.012,h,w,j%2?0xe8c898:0xffe6bf,u,h/2));
+        at(trim.box(length/10-.01,.064,w+.014,0xffbd3f,u,h-.04));
+        if(j===0||j===9||j===4||j===5) {
+          at(trim.box(.32,.43,w+.015,0xb32c48,u,.28));
+          at(trim.box(.12,.12,w+.022,gold).rotateZ(Math.PI/4).translate(u,.28,0));
+        }
       }
       continue;
     }
@@ -97,14 +150,41 @@ function fences(course: CourseDefinition, root: T.Group, maps: ProceduralTexture
       trim.box(.07,.013,.112,0xa55d3b,0,h+.023,0,.008).rotateY(turn).translate(cx,y,cz);
     }
   }
-  if(course.id==='islands') {
-    for(let i=0;i<=8;i++) {
-      const x=-2+i*.5;
-      trim.box(.022,.007,3,0x844431,x,.001,.5);
-      for(const z of [-.91,1.91]) trim.cyl(.026,.009,ink,.004).translate(x+.06,0,z);
+  if(gates.length) mesh(root,mergeGeometries(gates),paint(.62,0));
+  for(const deck of course.surfaceMeshes) {
+    if(deck.surface!=='wood') continue;
+    const {min,max}=new T.Box3().setFromArray(deck.vertices);
+    for(let x=min.x;x<max.x;x+=.5) {
+      trim.box(.022,.007,max.z-min.z,0x844431,x,.001,(min.z+max.z)/2);
+      for(const z of [min.z+.09,max.z-.09]) {
+        trim.cyl(.026,.009,ink,.004,.026,8).translate(x+.06,0,z);
+      }
     }
   }
-  mesh(root,mergeGeometries(rails),new T.MeshStandardMaterial({map:maps.wood,roughness:.55}));
+  if(rails.length) mesh(root,mergeGeometries(rails),new T.MeshStandardMaterial({map:maps.wood,roughness:.55}));
+  if(course.id==='coliseum') {
+    trim.ring(1.47,.026,gold,course.cup.y);
+    trim.ring(1.56,.014,ivory,course.cup.y);
+    for(let i=0;i<4;i++) {
+      const turn=i*TAU/4;
+      for (const sign of [-1,1]) {
+        // A laurel wreath on the podium and dotted markers up the mitred slopes.
+        for(let k=0;k<5;k++) {
+          trim.orb(.115,0xffda53).scale(1.26,.092,.46).rotateY(sign*.72)
+            .translate(0,course.cup.y+.005,1.26+sign*.055).rotateY(turn+.25+k*.193);
+        }
+      }
+      for(let j=0;j<12;j++) {
+        const r=2.06+j*.259;
+        trim.cyl(.06,.018,gold,course.getSurfaceHeightAt(r,r)!+.007,.06,8).translate(r,0,r).rotateY(turn);
+      }
+      for(const z of [5.26,5.64]) {
+        for(const sign of [-1,1]) {
+          trim.box(.73,.008,.102,ivory).rotateY(-sign*.46).translate(.304*sign,.005,z).rotateY(turn);
+        }
+      }
+    }
+  }
   trim.attach(root,paint(.48));
 }
 
@@ -135,7 +215,7 @@ function cliffs(course: CourseDefinition, root: T.Group, rng:Rng) {
       return levels;
     };
     for(const [a,b] of edges.values()) {
-      if(vertices[a*3+1] < -.01 || vertices[b*3+1] < -.01) continue;
+      if(Math.hypot(vertices[a*3]-course.cup.x,vertices[a*3+2]-course.cup.z) < CUP.radius+.08) continue;
       const left = strata(a), right=strata(b);
       const palette = surface==='wood' ? [0x904634] : [0x599a33,0x97502b,0xd78b50,0x975946,0x655167];
       palette.forEach((base,i)=>{

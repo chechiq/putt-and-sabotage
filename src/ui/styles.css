@@ -45,7 +45,7 @@
 #putt-ui .how svg {background:var(--ink);color:#fff;border-radius:50%;width:1.5em;height:1.5em}
 #putt-ui .tray {
   position:absolute;right:3.6%;top:50%;transform:translateY(-50%);
-  width:29em;font-size:clamp(12px,min(1.22vw,2.52vh),35px);
+  width:37em;font-size:clamp(10px,min(1.16vw,2.4vh),32px);max-width:96vw;
 }
 #putt-ui .tools {margin-bottom:1.32em;gap:.8em}
 #putt-ui .profile {flex:1;min-width:0;height:3.15em;border-radius:2em;justify-content:flex-start;padding:0 1.12em 0 .45em}
@@ -54,12 +54,12 @@
 #putt-ui .profile .symbol {width:1.04em;color:#527299}
 #putt-ui .rules {font-size:.94em;padding:.57em .8em;border:0;border-radius:.9em;background:#efe8d8;box-shadow:none}
 #putt-ui .rules svg {width:1.1em}
-#putt-ui .courses {display:grid;grid-template-columns:repeat(3,1fr);margin:1.15em 0 1.5em;gap:.65em}
+#putt-ui .courses {display:grid;grid-template-columns:repeat(5,1fr);margin:1.15em 0 1.5em;gap:.65em}
 #putt-ui .course {position:relative;display:flex;flex-direction:column;justify-content:flex-start;gap:.23em;background:#fff;border:2px solid #94b5cb;box-shadow:0 .2em #94b5cb;padding:0 0 .54em;min-width:0}
 #putt-ui .mini {width:100%;margin-bottom:.22em;background:linear-gradient(#81cfff,#d5f8ff);border-radius:.85em .85em 0 0}
 #putt-ui .course:nth-child(2) .mini {background:linear-gradient(#6fd8e9,#e3faff)}
 #putt-ui .course:nth-child(3) .mini {background:linear-gradient(#bfaaff,#f6eeff)}
-#putt-ui .course strong {font-size:.94em;line-height:1.02;min-height:2.1em;display:grid;place-items:center}
+#putt-ui .course strong {font-size:.83em;line-height:1.02;min-height:2.1em;display:grid;place-items:center}
 #putt-ui .course small {font-size:.74em;color:#3f5772}
 #putt-ui .course.selected {background:#fff0a5;border-color:#192e51;box-shadow:0 .21em #142e50,0 0 0 .19em #ffcc32}
 #putt-ui .course i {position:absolute;top:-.6em;right:-.48em;border:2px solid var(--ink);padding:.18em;background:#ffda3a;border-radius:50%;display:grid}
@@ -200,7 +200,7 @@
   #putt-ui .strokes {bottom:14%}
 }
 @media (max-aspect-ratio: 19/20) {
-  #putt-ui .tray {top:auto;bottom:2.5%;left:50%;right:auto;transform:translateX(-50%);font-size:min(3.19vw,1.66vh)}
+  #putt-ui .tray {top:auto;bottom:2.5%;left:50%;right:auto;transform:translateX(-50%);font-size:min(2.58vw,1.62vh)}
   #putt-ui .wordmark {width:min(44vw,22vh);top:.6%;left:2%}
   #putt-ui .how {left:auto;right:3%;top:2%;bottom:auto;font-size:.82em}
   #putt-ui .deck {display:grid;grid-template-columns:repeat(3,1fr)}

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { BALL, TRAP_SPECS } from '../constants';
+import { BALL, TRAPS, TRAP_SPECS } from '../constants';
 import type { BallModel, CourseDefinition, IAssetFactory, PlayerProfile, TrapId, TrapModel } from '../types';
 import { buildCourse } from './CourseModel';
 import { ProceduralTextures } from './ProceduralTextures';
@@ -137,9 +137,13 @@ export class AssetFactory implements IAssetFactory {
     const isFlat=['boost','ice','glue'].includes(id);
     return studio.get(id+':'+superBomb,()=>{
       const model=this.model(id,superBomb && id==='bomb');
-      const wind=model.root.getObjectByName('air');
-      if(wind) wind.visible=false;
-      model.update({angle:.42,offset:0,telegraph:.72},0);
+      for (const name of ['air','gravity']) {
+        const range=model.root.getObjectByName(name);
+        if(range) range.visible=false;
+      }
+      if (id==='spring_pad') model.pulse();
+      const offset=id==='spike_trap'?TRAPS.spike_trap.height:id==='piston'?.26:0;
+      model.update({angle:.42,offset,telegraph:.72},.08);
       if(id==='portal') {
         const second=this.cached('trap:portal:true',()=>trapTemplate(id,this.maps,true)).clone();
         model.root.position.z=-.49;

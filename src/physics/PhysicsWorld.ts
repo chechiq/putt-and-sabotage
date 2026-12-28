@@ -8,9 +8,9 @@ import type {
 } from '../types';
 import {
   blackHoleDistance, blackHolePull, boostVelocity, bumperVelocity, fromTrapSpace, inFanStream, inFlatZone, portalPartner, sawGap,
-  inSawReach, touchesCoin, touchesPortal, type TrapFrame,
+  inSawReach, pistonVelocity, spikeGap, springVelocity, touchesCoin, touchesPortal, type TrapFrame,
 } from '../traps/effects';
-import { cannonShotCount, trapMotion } from '../traps/motion';
+import { cannonShotCount, pistonPunching, trapMotion } from '../traps/motion';
 import { bouncePuck, PuckPool } from '../traps/pucks';
 import { portalExit, previewShot } from './aimPreview';
 import {
@@ -89,6 +89,11 @@ function bladePosition(trap: TrapFrame, time: number): Vec3 {
   return fromTrapSpace(trap, { x: trapMotion('saw', time).offset, y: TRAPS.saw.bladeCenterY, z: 0 });
 }
 
+function glovePosition(trap: TrapFrame, time: number): Vec3 {
+  const { gloveCenter } = TRAPS.piston;
+  return fromTrapSpace(trap, { ...gloveCenter, x: gloveCenter.x + trapMotion('piston', time).offset });
+}
+
 const zero = (): Vec3 => ({ x: 0, y: 0, z: 0 });
 const lengthOf = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
 const copy = (v: Vec3): Vec3 => ({ x: v.x, y: v.y, z: v.z });
@@ -133,11 +138,14 @@ export class PhysicsWorld implements IPhysicsWorld {
   private accumulator = 0;
   private alpha = 1;
   private hopEnabled = true;
+  private collideBalls = true;
+  private forceMultiplier = 1;
   private readonly balls = new Map<PlayerId, Ball>();
   private readonly infos = new Map<number, ColliderInfo>();
   private trapColliders: RAPIER.Collider[] = [];
   private windmills: MovingTrap[] = [];
   private saws: MovingTrap[] = [];
+  private pistons: MovingTrap[] = [];
   private coins: Coin[] = [];
   private readonly pucks = new PuckPool();
   private events: PhysicsEvent[] = [];
@@ -179,16 +187,26 @@ export class PhysicsWorld implements IPhysicsWorld {
       this.infos.delete(collider.handle);
       world.removeCollider(collider, false);
     }
-    for (const mill of [...this.windmills, ...this.saws]) {
+    for (const mill of [...this.windmills, ...this.saws, ...this.pistons]) {
       for (let i = 0; i < mill.body.numColliders(); i++) this.infos.delete(mill.body.collider(i).handle);
       world.removeRigidBody(mill.body);
     }
     this.trapColliders = [];
     this.windmills = [];
     this.saws = [];
+    this.pistons = [];
     const terrain = new Terrain(old.course, traps);
     this.terrain = terrain;
     for (const trap of terrain.traps) {
+      if (trap.state.trapId === 'piston') {
+        const p = glovePosition(trap, this.time);
+        const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(p.x, p.y, p.z).setRotation(yawQuat(yawOf(trap.state.rot))));
+        const { hx, hy, hz } = TRAPS.piston;
+        // A sensor with a bounded kick avoids crushing balls between a moving glove and a wall.
+        world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setSensor(true).setCollisionGroups(GROUPS.static), body);
+        this.pistons.push({ body, trap });
+      }
       if (trap.state.trapId === 'saw') {
         const p = bladePosition(trap, this.time);
         const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
@@ -359,6 +377,7 @@ export class PhysicsWorld implements IPhysicsWorld {
       body.setNextKinematicRotation(windmillRotation(trap.state, trapMotion('windmill', this.time).angle));
     }
     for (const { trap, body } of this.saws) body.setNextKinematicTranslation(bladePosition(trap, this.time));
+    for (const { trap, body } of this.pistons) body.setNextKinematicTranslation(glovePosition(trap, this.time));
     world.step(queue);
 
     for (const ball of this.balls.values()) if (ball.mode === 'active') this.readBody(ball, world);
@@ -366,6 +385,19 @@ export class PhysicsWorld implements IPhysicsWorld {
       if (started) this.onContact(a, b);
     });
     this.updatePucks(terrain, cannonShotCount(this.time) > shotsBefore);
+    if (this.pistons.length && pistonPunching(this.time)) {
+      for (const { trap, body } of this.pistons) {
+        world.intersectionPairsWith(body.collider(0), collider => {
+          const info = this.infos.get(collider.handle);
+          if (info?.kind !== 'ball' || info.ball.mode !== 'active') return;
+          const { ball } = info;
+          if (!this.touch(ball, trap, TRAPS.piston.extendTime + SUB_DT)) return;
+          ball.v = pistonVelocity(trap, ball.v, this.forceMultiplier);
+          ball.asleep = false;
+          this.matchSpin(ball);
+        });
+      }
+    }
     for (const ball of this.balls.values()) {
       if (ball.mode === 'active') this.interact(ball, terrain);
     }
@@ -401,8 +433,8 @@ export class PhysicsWorld implements IPhysicsWorld {
       const { trapId } = trap.state;
       if (trapId === 'fan') {
         if (!inFanStream(trap, ball.p)) continue;
-        ball.v.x += trap.forward.x * TRAPS.fan.acceleration * SUB_DT;
-        ball.v.z += trap.forward.z * TRAPS.fan.acceleration * SUB_DT;
+        ball.v.x += trap.forward.x * TRAPS.fan.acceleration * this.forceMultiplier * SUB_DT;
+        ball.v.z += trap.forward.z * TRAPS.fan.acceleration * this.forceMultiplier * SUB_DT;
       } else if (trapId === 'blackhole') {
         const pull = blackHolePull(trap, ball.p, terrain.course.cup);
         if (!pull) continue;
@@ -558,7 +590,7 @@ export class PhysicsWorld implements IPhysicsWorld {
 
   private kickFromBumper(ball: Ball, trap: TrapFrame, normal: { nx: number; nz: number }): void {
     if (!this.touch(ball, trap, BUMPER_COOLDOWN)) return;
-    ball.v = bumperVelocity({ x: normal.nx, z: normal.nz }, ball.v);
+    ball.v = bumperVelocity({ x: normal.nx, z: normal.nz }, ball.v, this.forceMultiplier);
     if (ball.grounded) ball.v.y = Math.min(ball.v.y, 0);
     this.matchSpin(ball);
   }
@@ -635,6 +667,24 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.portalTimer = Math.max(0, ball.portalTimer - SUB_DT);
     for (const trap of terrain.traps) {
       switch (trap.state.trapId) {
+        case 'spring_pad':
+          if (ball.grounded && inFlatZone(trap, ball.p) && this.touch(ball, trap, TRAPS.spring_pad.cooldown)) {
+            ball.v = springVelocity(trap, ball.v);
+            ball.grounded = false;
+            ball.asleep = false;
+            this.matchSpin(ball);
+          }
+          break;
+        case 'spike_trap': {
+          if (!trapMotion('spike_trap', this.time).offset) break;
+          const gap = spikeGap(trap, ball.p);
+          if (gap <= 0) {
+            this.kill(ball, 'spike_trap', trap);
+            return;
+          }
+          if (gap < NEAR_MISS.hazardGap) this.noteNearMiss(ball, trap.state.uid, 'spike_trap');
+          break;
+        }
         case 'saw': {
           const gap = sawGap(trap, ball.p, this.time);
           if (gap <= 0) {
@@ -828,6 +878,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     if ((terrain.groundHeight(p.x, p.z) ?? 0) > p.y - R + 0.01) return false;
     for (const trap of terrain.traps) {
       if (trap.state.trapId === 'saw' && inSawReach(trap, p)) return false;
+      if (trap.state.trapId === 'spike_trap' && spikeGap(trap, p) <= 0) return false;
       if (trap.state.trapId === 'blackhole' && blackHoleDistance(trap, p) < TRAPS.blackhole.pullRadius) return false;
     }
     return true;
@@ -844,6 +895,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   }
 
   private updateGhosts(): void {
+    if (!this.collideBalls) return;
     for (const ball of this.balls.values()) {
       if (!ball.ghost || ball.mode !== 'active') continue;
       ball.ghostTimer -= SUB_DT;
@@ -923,6 +975,13 @@ export class PhysicsWorld implements IPhysicsWorld {
 
   setHopEnabled(enabled: boolean): void { this.hopEnabled = enabled; }
 
+  setBallCollisions(enabled: boolean): void {
+    this.collideBalls = enabled;
+    if (!enabled) for (const ball of this.balls.values()) this.makeGhost(ball, 0);
+  }
+
+  setTurbo(enabled: boolean): void { this.forceMultiplier = enabled ? 1.35 : 1; }
+
   requestRespawn(playerId: PlayerId): boolean {
     const ball = this.balls.get(playerId);
     if (!ball || ball.mode !== 'active') return false;
@@ -977,7 +1036,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   }
 
   raycastAimPreview(origin: Vec3, dir: Vec2, power: number, maxBounces: number): AimPreview {
-    return previewShot(this.loaded().terrain, this.tuning, origin, dir, power, maxBounces);
+    return previewShot(this.loaded().terrain, this.tuning, origin, dir, power, maxBounces, this.time, this.forceMultiplier);
   }
 
   // -------------------------------------------------------------- network and tuning
@@ -1006,6 +1065,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   setRoundTime(time: number): void {
     this.time = time;
     for (const { trap, body } of this.saws) body.setTranslation(bladePosition(trap, time), true);
+    for (const { trap, body } of this.pistons) body.setTranslation(glovePosition(trap, time), true);
     // A jump is not motion: teleport the blades instead of sweeping them through the balls.
     for (const { trap, body } of this.windmills) {
       body.setRotation(windmillRotation(trap.state, trapMotion('windmill', time).angle), true);
@@ -1026,6 +1086,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     this.trapColliders = [];
     this.windmills = [];
     this.saws = [];
+    this.pistons = [];
     this.coins = [];
     this.pucks.clear();
     this.events = [];

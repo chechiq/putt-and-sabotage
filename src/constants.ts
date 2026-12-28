@@ -131,8 +131,8 @@ export const PARTY_BOX = {
   easyRounds: 2,
   easyMultiplier: 4,
   hardMultiplier: 3,
-  easySet: ['ramp', 'bumper', 'fan', 'boost', 'ice', 'portal', 'gold_coin'] as TrapId[],
-  hardSet: ['saw', 'cannon', 'blackhole', 'windmill', 'fan', 'glue'] as TrapId[],
+  easySet: ['ramp', 'bumper', 'fan', 'boost', 'ice', 'portal', 'gold_coin', 'spring_pad'] as TrapId[],
+  hardSet: ['saw', 'cannon', 'blackhole', 'windmill', 'fan', 'glue', 'piston', 'spike_trap'] as TrapId[],
 } as const;
 
 export const TRAPS = {
@@ -149,7 +149,13 @@ export const TRAPS = {
     puckLife: 3.0, puckMaxBounces: 2, poolSize: 24, muzzleHeight: 0.2, muzzleOffset: 0.62,
   },
   portal: { triggerRadius: 0.38, minExitSpeed: 3, cooldown: 0.45, exitOffset: 0.6 },
-  blackhole: { pullRadius: 2.2, deathRadius: 0.45, acceleration: 14, cupSafeRadius: 1.0 },
+  blackhole: { pullRadius: 3.4, deathRadius: 0.45, acceleration: 14, cupSafeRadius: 1.0 },
+  spring_pad: { velocityY: 8.2, forwardBoost: 2, cooldown: 0.5 },
+  piston: {
+    period: 2.4, telegraph: 0.45, extendTime: 0.15, holdTime: 0.08, retractTime: 0.54,
+    reach: 1.8, kickSpeed: 12, gloveCenter: { x: 0.28, y: 0.32, z: 0 }, hx: 0.2, hy: 0.28, hz: 0.36,
+  },
+  spike_trap: { period: 3.6, safeTime: 1.5, telegraph: 0.6, height: 0.24, halfWidth: 0.47 },
   goldCoin: { radius: 0.35, hoverHeight: 0.35 },
   bomb: { radius: 2.5, superRadius: 4.5 },
 } as const;
@@ -157,6 +163,27 @@ export const TRAPS = {
 const solid = MATERIALS.trapSolid;
 
 export const TRAP_SPECS: Record<TrapId, TrapSpec> = {
+  spring_pad: {
+    id: 'spring_pad', name: 'Батут', hint: 'Запускает мяч вверх и вперёд', category: 'helper',
+    footprint: { w: 1, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.3, effectRadius: 0, boxWeight: 1, lethal: false,
+    colliders: [{ role: 'sensor', shape: { kind: 'box', hx: 0.47, hy: 0.04, hz: 0.47 }, offset: { x: 0, y: 0.04, z: 0 }, restitution: 0, friction: 0 }],
+  },
+  piston: {
+    id: 'piston', name: 'Поршень', hint: 'Бьёт вперёд каждые 2,4 с', category: 'hazard',
+    footprint: { w: 1, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.8, effectRadius: TRAPS.piston.reach, boxWeight: 1, lethal: false,
+    colliders: [
+      { role: 'solid', shape: { kind: 'box', hx: 0.28, hy: 0.31, hz: 0.4 }, offset: { x: -0.2, y: 0.31, z: 0 }, ...solid },
+      { role: 'kinematic', shape: { kind: 'box', hx: TRAPS.piston.hx, hy: TRAPS.piston.hy, hz: TRAPS.piston.hz }, offset: TRAPS.piston.gloveCenter, restitution: 0, friction: 0 },
+    ],
+  },
+  spike_trap: {
+    id: 'spike_trap', name: 'Шипы', hint: 'После вспышек вырастают шипы', category: 'hazard',
+    footprint: { w: 1, d: 1 }, rotationStep: 2, pivotY: 0, hazardWeight: 1, effectRadius: 0, boxWeight: 0.9, lethal: true,
+    colliders: [{
+      role: 'sensor', shape: { kind: 'box', hx: TRAPS.spike_trap.halfWidth, hy: TRAPS.spike_trap.height / 2, hz: TRAPS.spike_trap.halfWidth },
+      offset: { x: 0, y: TRAPS.spike_trap.height / 2, z: 0 }, restitution: 0, friction: 0,
+    }],
+  },
   ramp: {
     id: 'ramp', name: 'Трамплин', hint: 'Подбрасывает мяч в воздух', category: 'helper',
     footprint: { w: 2, d: 1 }, rotationStep: 2, pivotY: 0, hazardWeight: 0.2, effectRadius: 0, boxWeight: 1.2, lethal: false,
@@ -233,7 +260,7 @@ export const TRAP_SPECS: Record<TrapId, TrapSpec> = {
 export const SUPER_BOMB_NAME = 'Супер-бомба';
 export const TRAP_IDS = Object.keys(TRAP_SPECS) as TrapId[];
 
-export const COURSE_IDS: CourseId[] = ['meadow', 'islands', 'bastion'];
+export const COURSE_IDS: CourseId[] = ['meadow', 'islands', 'bastion', 'fork', 'coliseum'];
 export const HAT_IDS: HatId[] = ['none', 'cap', 'tophat', 'crown', 'propeller', 'viking', 'duck', 'halo'];
 export const PLAYER_COLORS = ['#ff5a4f', '#3fa7ff', '#ffc83d', '#58d26b', '#b06bff', '#ff8ad1'] as const;
 export const TAUNTS: Record<TauntId, string> = { 1: 'ХА-ХА!', 2: 'ПОДЛО!', 3: 'ОЙ!', 4: 'СЮДА!' };

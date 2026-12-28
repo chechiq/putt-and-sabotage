@@ -43,14 +43,21 @@ export const logo = `<svg class="wordmark" role="img" aria-label="PUTT & SABOTAG
 </g></svg>`;
 
 const layouts = {
-  meadow: ['M-65 -18H-11V-10H11V-32H66V16H11V10H-11V33H-65Z', 43, -15],
-  islands: ['M-70 -32H-12V32H-70ZM12 -32H70V32H12Z', 49, 14],
-  bastion: ['M-61 -46H-14V-10H-30V15H61V46H-61V15H-52V-10H-61Z', 41, 30],
+  meadow: ['M-65 -11H11V-32H66V16H11V10H-11V33H-65Z', 49, -15, -55, 14,
+    '<path d="M-25 16L-20 6M18 -4L25 -13" stroke="#1b8545" stroke-width="6" stroke-linecap="round"/>'],
+  islands: ['M-70 -32H-12V32H-70ZM12 -32H70V32H12Z', 54, 18, -60, -14,
+    '<path d="M-14 -7h28V8h-28Z" fill="#bb7540"/><path d="M-14 0h28" stroke="#ffca70" stroke-width="14" stroke-dasharray="4 1"/>'],
+  bastion: ['M-57 -46H-14V-14H-26V15H57V46H-57V15H-46V-14H-57Z', 43, 29, -39, -35,
+    '<path d="M-45 -15H-27V16H-45Z" fill="#9ce440"/><path d="M-42 -9l6 5 6-5M-42 2l6 5 6-5" fill="none" stroke="#fffacc" stroke-width="3"/>'],
+  fork: ['M-66 -36H66V36H26V-11H-26V36H-66Z', 53, 18, -54, 18,
+    '<path d="M-28 15H28" stroke="#8f492f" stroke-width="14"/><path d="M-28 15H28" stroke="#ffcc72" stroke-width="11" stroke-dasharray="5 1"/><path d="M-16 -29h.1M0 -16h.1M16 -29h.1" stroke="#9e5531" stroke-width="7" stroke-linecap="round"/>'],
+  coliseum: ['M-28 -52H28L52 -28V28L28 52H-28L-52 28V-28Z', 0, 0, -42, 0,
+    '<path d="M-29 -29H29V29H-29Z" fill="#61bf32"/><path d="M-29 -29L29 29M-29 29L29 -29" stroke="#fee984" stroke-width="3"/><path d="M-15 -15H15V15H-15Z" fill="#ade445" stroke="#ffe888" stroke-width="3"/>'],
 } as const;
 
 // Isometric miniatures use the actual silhouette of each hole.
 export function thumbnail(course: CourseId): string {
-  const [outline, x, z] = layouts[course];
+  const [outline, x, z, teeX, teeZ, details] = layouts[course];
   const fx = 90 + .95 * x - .47 * z, fy = 49 + .19 * x + .56 * z;
   const tree = (tx: number, ty: number) => `<g transform="translate(${tx} ${ty})">
     <path d="M0 0v-8" stroke="#8f5236" stroke-width="4"/><path d="M-9-5L0-27 9-5Q1 2-9-5" fill="#128360"/>
@@ -61,9 +68,9 @@ export function thumbnail(course: CourseId): string {
     <path d="${outline}" transform="translate(3 7)" fill="#ca7338" stroke="#ca7338" stroke-width="6"/>
     <path d="${outline}" fill="#7ad33c" stroke="#ffbf5b" stroke-width="5"/>
     <path d="${outline}" fill="none" stroke="#ffdf91" stroke-width="2"/>
-    ${course === 'islands' ? '<path d="M-14 -7h28V8h-28Z" fill="#bb7540"/><path d="M-14 -2h28" stroke="#ffca70" stroke-width="14" stroke-dasharray="4 1"/>' : ''}
+    ${details}
     <circle cx="${x}" cy="${z}" r="14" fill="#b9ee58"/><circle cx="${x}" cy="${z}" r="5" fill="#20354b"/>
-    <circle cx="-47" cy="${course === 'bastion' ? -23 : 8}" r="5" fill="#fff"/>
+    <circle cx="${teeX}" cy="${teeZ}" r="5" fill="#fff" stroke="#16534a" stroke-width="1.5"/>
   </g>
   ${tree(course === 'bastion' ? 77 : 56, course === 'bastion' ? 35 : 37)}${tree(36, 34)}${tree(30, 44)}
   <g transform="translate(${fx} ${fy})"><path d="M0 0V-36" stroke="#183451" stroke-width="3"/><path d="M1 -37l22 7-22 8" fill="#ff4742"/></g>

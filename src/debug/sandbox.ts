@@ -117,7 +117,7 @@ export async function startSandbox(): Promise<void> {
     if (e.type === 'goal') panel.flash(engine.strokes === 1 ? 'ХОУЛ-ИН-ВАН!' : `ГОЛ! Ударов: ${engine.strokes}`, 3);
     else if (e.type === 'near_miss') panel.flash('В МИЛЛИМЕТРЕ!');
     else if (e.type === 'coin_taken') panel.flash('Монета у тебя!');
-    else if (e.type === 'ball_died' && e.cause !== 'manual') panel.flash({ void: 'Упал!', saw: 'Распилило!', blackhole: 'Засосало!' }[e.cause]);
+    else if (e.type === 'ball_died' && e.cause !== 'manual') panel.flash({ void: 'Упал!', saw: 'Распилило!', blackhole: 'Засосало!', spike_trap:'Шипы!' }[e.cause]);
   };
 
   if (import.meta.env.DEV) Object.assign(window, { game: { engine, physics, view } });

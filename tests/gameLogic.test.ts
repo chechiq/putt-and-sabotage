@@ -1,3 +1,6 @@
+import { COURSES } from '../src/core/CourseDefinitions';
+import { trapMotion } from '../src/traps/motion';
+import { springVelocity, trapFrame } from '../src/traps/effects';
 import { describe, expect, it } from 'vitest';
 import { autoPortalExit, bombTargets, placementError } from '../src/core/BuildGrid';
 import { GameStateMachine } from '../src/core/GameStateMachine';
@@ -12,6 +15,43 @@ import type {
 const at = (x: number, z: number): Vec3 => ({ x, y: 0, z });
 
 /** Flat 20x20 square with a step at z >= 7 and a no-build strip at x in [2, 3]. */
+it('has five sampled courses with legal tees, cups, exclusions and routes', () => {
+  expect(Object.keys(COURSES)).toHaveLength(5);
+  for (const c of Object.values(COURSES)) {
+    for (const p of [c.tee,c.cup]) expect(c.getSurfaceHeightAt(p.x,p.z)).toBeCloseTo(p.y);
+    expect(c.getSurfaceHeightAt(c.bounds.maxX+1,0)).toBeNull();
+    expect(c.waypoints.length).toBeGreaterThan(2);
+    expect(c.noBuildZones.length).toBeGreaterThan(0);
+    for (const z of c.noBuildZones) {
+      const cell = {cx:Math.floor((z.minX+z.maxX)/2),cz:Math.floor((z.minZ+z.maxZ)/2)};
+      expect(placementError(c,[], 'bumper',cell,0)).not.toBeNull();
+    }
+  }
+  expect(COURSES.fork.getSurfaceHeightAt(0,0)).toBeNull();
+  expect(COURSES.fork.getSurfaceHeightAt(0,4.09)).toBe(0);
+  expect(COURSES.coliseum.getSurfaceHeightAt(0,0)).toBe(.7);
+  expect(COURSES.coliseum.getSurfaceHeightAt(8,8)).toBeNull();
+});
+
+it('cycles piston and spikes on the shared round clock and launches along the pad', () => {
+  for (const n of [0,1,100]) {
+    const piston = (t:number) => trapMotion('piston',n*2.4+t);
+    const spikes = (t:number) => trapMotion('spike_trap',n*3.6+t);
+    expect(piston(.3).telegraph).toBeGreaterThan(0);
+    expect(piston(.45).offset).toBe(0);
+    expect(piston(.61).offset).toBeCloseTo(1.8);
+    expect(piston(1.3).offset).toBeCloseTo(0);
+    expect(spikes(1.4).offset).toBe(0);
+    expect(spikes(1.8).telegraph).toBeCloseTo(.5);
+    expect(spikes(2.1).offset).toBeGreaterThan(0);
+    expect(spikes(3.6).offset).toBe(0);
+  }
+  const pad=trapFrame({uid:'s',ownerId:'a',position:at(0,0),trapId:'spring_pad',cell:{cx:0,cz:0},rot:2});
+  const v=springVelocity(pad,at(1,0));
+  expect(v.y).toBe(8.2);
+  expect(v.z).toBeCloseTo(-2);
+});
+
 function fakeCourse(): CourseDefinition {
   const inside = (x: number, z: number): boolean => Math.abs(x) <= 10 && Math.abs(z) <= 10;
   return {

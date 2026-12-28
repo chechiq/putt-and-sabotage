@@ -129,8 +129,30 @@ export function boostVelocity(trap: TrapFrame, velocity: Vec3): Vec3 {
 }
 
 /** Pinball kick: at least kickSpeed away from the mushroom, the sideways part is kept. */
-export function bumperVelocity(normal: Vec2, velocity: Vec3): Vec3 {
+export function bumperVelocity(normal: Vec2, velocity: Vec3, multiplier = 1): Vec3 {
   const outward = velocity.x * normal.x + velocity.z * normal.z;
-  const add = Math.max(0, TRAPS.bumper.kickSpeed - outward);
+  const add = Math.max(0, TRAPS.bumper.kickSpeed * multiplier - outward);
   return { x: velocity.x + normal.x * add, y: velocity.y, z: velocity.z + normal.z * add };
+}
+
+export function springVelocity(trap: TrapFrame, velocity: Vec3): Vec3 {
+  const { velocityY, forwardBoost } = TRAPS.spring_pad;
+  return { x: velocity.x + trap.forward.x * forwardBoost, y: velocityY, z: velocity.z + trap.forward.z * forwardBoost };
+}
+
+export function pistonVelocity(trap: TrapFrame, velocity: Vec3, multiplier: number): Vec3 {
+  const { forward } = trap;
+  const along = velocity.x * forward.x + velocity.z * forward.z;
+  const add = Math.max(0, TRAPS.piston.kickSpeed * multiplier - along);
+  return { x: velocity.x + forward.x * add, y: velocity.y, z: velocity.z + forward.z * add };
+}
+
+export function spikeGap(trap: TrapFrame, ball: Vec3): number {
+  const { halfWidth, height } = TRAPS.spike_trap;
+  const p = toTrapSpace(trap, ball);
+  return Math.hypot(
+    Math.max(0, Math.abs(p.x) - halfWidth),
+    Math.max(0, p.y - height, -p.y),
+    Math.max(0, Math.abs(p.z) - halfWidth),
+  ) - BALL.radius;
 }

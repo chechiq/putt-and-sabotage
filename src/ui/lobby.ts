@@ -9,7 +9,7 @@ export const button = (action: string, label: string, cls = '', title = '', disa
 export type Profile = Settings['profile'];
 export type Dialog = 'profile' | 'rules' | 'settings' | 'net' | 'join' | 'exit' | 'help';
 
-const tags = { meadow: 'Изгиб', islands: 'Узкий мост', bastion: 'Два уровня' };
+const tags = { meadow: 'Изгиб', islands: 'Узкий мост', bastion: 'Два уровня', fork:'Два пути', coliseum:'Арена' };
 const hats: Record<HatId, string> = {
   none: 'Без шапки', cap: 'Кепка', crown: 'Корона', propeller: 'Пропеллер',
   duck: 'Утёнок', halo: 'Нимб', viking: 'Викинг', tophat: 'Цилиндр',

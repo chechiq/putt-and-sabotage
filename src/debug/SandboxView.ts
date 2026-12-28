@@ -7,6 +7,7 @@ import type { AimPreview, BallState, Cell, ColliderShape, CourseDefinition, Puck
 const TRAP_COLORS: Record<TrapId, number> = {
   ramp: 0xc98a4b, boost: 0x35d0ff, ice: 0xbfeaff, glue: 0xe0a020, bumper: 0xff4d6d, fan: 0x8fa7c4, windmill: 0xd94f3a,
   saw: 0xc9ced6, cannon: 0x4a4f63, portal: 0x3f7bff, blackhole: 0x5b2a9d, gold_coin: 0xffd23f, bomb: 0x222222,
+  spring_pad: 0x12dba7, piston: 0xf54544, spike_trap: 0xe58912,
 };
 
 function shapeGeometry(shape: ColliderShape): THREE.BufferGeometry {
@@ -155,7 +156,7 @@ export class SandboxView {
     for (const c of TRAP_SPECS[trapId].colliders) {
       const sensor = c.role === 'sensor';
       const color = trapId === 'portal' && portalRole === 'orange' ? 0xff8a1f : TRAP_COLORS[trapId];
-      const isFlat = trapId === 'ice' || trapId === 'glue' || trapId === 'boost';
+      const isFlat = trapId === 'ice' || trapId === 'glue' || trapId === 'boost' || trapId === 'spring_pad';
       const isCoin = trapId === 'gold_coin';
       const geometry = isFlat && c.shape.kind === 'box'
         ? new THREE.BoxGeometry(c.shape.hx * 2, 0.02, c.shape.hz * 2)
@@ -168,10 +169,10 @@ export class SandboxView {
       mesh.position.set(c.offset.x, isFlat ? 0.012 : c.offset.y, c.offset.z);
       mesh.castShadow = !see && !isFlat;
       mesh.receiveShadow = true;
-      (c.role === 'kinematic' || isCoin ? moving : root).add(mesh);
-      if (c.role === 'solid') body = material;
+      (c.role === 'kinematic' || isCoin || trapId === 'spike_trap' ? moving : root).add(mesh);
+      if (c.role === 'solid' || trapId === 'spike_trap') body = material;
     }
-    if (['boost', 'fan', 'cannon', 'portal'].includes(trapId)) root.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-0.3, 0.06, 0), 0.9, 0xffffff, 0.3, 0.2));
+    if (['boost', 'fan', 'cannon', 'portal', 'spring_pad', 'piston'].includes(trapId)) root.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-0.3, 0.06, 0), 0.9, 0xffffff, 0.3, 0.2));
     if (trapId === 'blackhole') {
       const ring = new THREE.Mesh(new THREE.RingGeometry(TRAPS.blackhole.pullRadius - 0.05, TRAPS.blackhole.pullRadius, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x8a4dff, transparent: true, opacity: 0.6 }));
       ring.position.y = 0.02;
@@ -302,7 +303,11 @@ export class SandboxView {
         const blade = v.moving.children[0];
         if (blade) blade.rotation.z = motion.angle;
       } else v.moving.rotation.y = motion.angle;
-      if (v.trap.trapId === 'cannon') v.body?.emissive.setRGB(motion.telegraph, motion.telegraph * 0.2, 0);
+      if (v.trap.trapId === 'piston') v.moving.position.x = motion.offset;
+      if (v.trap.trapId === 'spike_trap') v.moving.position.y = motion.offset - TRAPS.spike_trap.height + 0.01;
+      if (v.trap.trapId === 'cannon' || v.trap.trapId === 'piston' || v.trap.trapId === 'spike_trap') {
+        v.body?.emissive.setRGB(motion.telegraph, motion.telegraph * 0.2, 0);
+      }
     }
     if (this.overhead) {
       this.camera.position.set(this.target.x * 0.3, 26, 0.01);

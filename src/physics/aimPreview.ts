@@ -7,8 +7,9 @@ import { clamp } from '../core/shared';
 import type { AimPreview, PhysicsTuning, Vec2, Vec3 } from '../types';
 import {
   blackHoleDistance, blackHolePull, boostVelocity, bumperVelocity, fromTrapSpace, inFanStream, inFlatZone, inSawReach,
-  inWindmillReach, portalPartner, touchesPortal, type TrapFrame,
+  inWindmillReach, pistonVelocity, portalPartner, spikeGap, springVelocity, toTrapSpace, touchesPortal, type TrapFrame,
 } from '../traps/effects';
+import { pistonPunching, trapMotion } from '../traps/motion';
 import { obstacleContact, type Terrain } from './Terrain';
 
 const DT = 1 / 60;
@@ -50,6 +51,7 @@ function groundNormal(terrain: Terrain, x: number, z: number, height: number): V
  */
 export function previewShot(
   terrain: Terrain, tuning: PhysicsTuning, origin: Vec3, dir: Vec2, power: number, maxBounces: number,
+  startTime = 0, forceMultiplier = 1,
 ): AimPreview {
   const points: Vec3[] = [{ ...origin }];
   const length = Math.hypot(dir.x, dir.z);
@@ -67,6 +69,8 @@ export function previewShot(
   let sinceLastPoint = 0;
   let clearance = 0;
   let boostReady = 0;
+  let springReady = 0;
+  let pistonReady = 0;
   let portalReady = 0;
   let grounded = false;
   let normal: Vec3 = { x: 0, y: 1, z: 0 };
@@ -115,8 +119,8 @@ export function previewShot(
       const { trapId } = trap.state;
       if (trapId === 'fan') {
         if (!inFanStream(trap, p)) continue;
-        v.x += trap.forward.x * TRAPS.fan.acceleration * DT;
-        v.z += trap.forward.z * TRAPS.fan.acceleration * DT;
+        v.x += trap.forward.x * TRAPS.fan.acceleration * forceMultiplier * DT;
+        v.z += trap.forward.z * TRAPS.fan.acceleration * forceMultiplier * DT;
         pushed = true;
       } else if (trapId === 'blackhole') {
         const pull = blackHolePull(trap, p, cup);
@@ -135,6 +139,32 @@ export function previewShot(
         if (inSawReach(trap, p)) result.hitsHazard = true;
       } else if (trapId === 'windmill') {
         if (inWindmillReach(trap, p)) result.hitsHazard = true;
+      } else if (trapId === 'spring_pad') {
+        if (!grounded || time < springReady || !inFlatZone(trap, p)) continue;
+        v = springVelocity(trap, v);
+        u = { ...v, y: 0 };
+        springReady = time + TRAPS.spring_pad.cooldown;
+      } else if (trapId === 'spike_trap') {
+        if (spikeGap(trap, p) <= 0 && trapMotion(trapId, startTime + time).offset > 0) {
+          result.hitsHazard = true;
+          if (drawing) points.push({ ...p });
+          result.estimatedStop = { ...p };
+          return result;
+        }
+      } else if (trapId === 'piston') {
+        if (time < pistonReady || !pistonPunching(startTime + time)) continue;
+        const { gloveCenter, hx, hy, hz, extendTime } = TRAPS.piston;
+        const local = toTrapSpace(trap, p);
+        const x = gloveCenter.x + trapMotion(trapId, startTime + time).offset;
+        if (Math.hypot(
+          Math.max(0, Math.abs(local.x - x) - hx),
+          Math.max(0, Math.abs(local.y - gloveCenter.y) - hy),
+          Math.max(0, Math.abs(local.z) - hz),
+        ) > BALL.radius) continue;
+        result.hitsHazard = true;
+        v = pistonVelocity(trap, v, forceMultiplier);
+        u = { ...v, y: 0 };
+        pistonReady = time + extendTime;
       } else if (trapId === 'boost') {
         if (time < boostReady || !inFlatZone(trap, p)) continue;
         v = boostVelocity(trap, v);
@@ -222,7 +252,7 @@ export function previewShot(
         p.z -= c.nz * gap;
         if (vn >= 0) continue;
         if (o.trap?.state.trapId === 'bumper') {
-          v = bumperVelocity({ x: c.nx, z: c.nz }, v);
+          v = bumperVelocity({ x: c.nx, z: c.nz }, v, forceMultiplier);
         } else {
           // Wall friction works against the sliding along the wall and the spin that climbs it. Measured in Rapier: the
           // friction limit follows the approach speed, without the restitution part.

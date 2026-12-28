@@ -22,7 +22,7 @@ export interface Rng {
 export type PlayerId = string;
 export type Phase = 'LOBBY' | 'PARTY_BOX' | 'BUILD_PHASE' | 'PLAY_PHASE' | 'SCORE_PHASE' | 'TIEBREAKER' | 'VICTORY';
 export type GameMode = 'solo' | 'online';
-export type CourseId = 'meadow' | 'islands' | 'bastion';
+export type CourseId = 'meadow' | 'islands' | 'bastion' | 'fork' | 'coliseum';
 export type HatId = 'none' | 'cap' | 'tophat' | 'crown' | 'propeller' | 'viking' | 'duck' | 'halo';
 export type BallPattern = 'solid' | 'stripe' | 'dots' | 'star';
 export type BotPersona = 'sniper' | 'troll' | 'chaotic';
@@ -34,7 +34,8 @@ export type SurfaceType = 'grass' | 'wood' | 'ice' | 'glue';
 
 export type TrapId =
   | 'ramp' | 'boost' | 'ice' | 'glue' | 'bumper' | 'fan' | 'windmill'
-  | 'saw' | 'cannon' | 'portal' | 'blackhole' | 'gold_coin' | 'bomb';
+  | 'saw' | 'cannon' | 'portal' | 'blackhole' | 'gold_coin' | 'bomb'
+  | 'spring_pad' | 'piston' | 'spike_trap';
 export type TrapCategory = 'helper' | 'surface' | 'hazard' | 'special';
 
 export type ColliderShape =
@@ -91,9 +92,9 @@ export interface TrapState {
 export interface TrapMotion {
   /** Windmill or saw spin angle, fan blade angle. */
   angle: number;
-  /** Saw offset along local X. */
+  /** Saw or piston offset along local X, spike height along Y. */
   offset: number;
-  /** Cannon: 0..1 during the telegraph, 0 otherwise. */
+  /** 0..1 during the telegraph, 0 otherwise. */
   telegraph: number;
 }
 
@@ -145,7 +146,7 @@ export interface CourseDefinition {
 
 // ---------------------------------------------------------------- physics
 
-export type DeathCause = 'void' | 'saw' | 'blackhole';
+export type DeathCause = 'void' | 'saw' | 'blackhole' | 'spike_trap';
 export type BallMode = 'active' | 'dead' | 'finished';
 
 export interface BallState {
@@ -197,7 +198,7 @@ export type PhysicsEvent =
   | { type: 'cannon_fired'; time: number; trapUid: string; position: Vec3 }
   | { type: 'coin_taken'; time: number; playerId: PlayerId; trapUid: string; position: Vec3 }
   | { type: 'coin_returned'; time: number; playerId: PlayerId; trapUid: string }
-  | { type: 'near_miss'; time: number; playerId: PlayerId; cause: 'saw' | 'puck' | 'blackhole'; position: Vec3 }
+  | { type: 'near_miss'; time: number; playerId: PlayerId; cause: 'saw' | 'puck' | 'blackhole' | 'spike_trap'; position: Vec3 }
   /** `manual` = the player pressed R. */
   | { type: 'ball_died'; time: number; playerId: PlayerId; cause: DeathCause | 'manual'; position: Vec3 }
   | { type: 'ball_respawned'; time: number; playerId: PlayerId; position: Vec3 }
@@ -226,6 +227,8 @@ export interface IPhysicsWorld {
   shoot(playerId: PlayerId, dir: Vec2, speed: number): boolean;
   hop(playerId: PlayerId): boolean;
   setHopEnabled(enabled: boolean): void;
+  setBallCollisions(enabled: boolean): void;
+  setTurbo(enabled: boolean): void;
   /** Manual respawn: emits ball_died with cause manual, then respawns after the usual delay. */
   requestRespawn(playerId: PlayerId): boolean;
   /** Interpolated by the accumulator remainder. */

@@ -671,6 +671,7 @@ describe('time', () => {
 
 describe('built-in obstacles and micro-hop', () => {
   for (const course of Object.values(COURSES)) {
+    if (course.id === 'coliseum') continue;
     it(course.id + ' has tall rails and permanent deflectors in the preview and simulation', async () => {
       const gates = course.walls.filter(w => w.thickness === 0.4);
       expect(gates.length).toBeGreaterThanOrEqual(2);
@@ -688,6 +689,32 @@ describe('built-in obstacles and micro-hop', () => {
       expect(ofType(run(world, 1), 'wall_hit').length).toBeGreaterThan(0);
     });
   }
+
+  it('can roll up each arena ramp and cross onto the elevated podium', async () => {
+    const world = await createWorld('coliseum');
+    expect(COURSES.coliseum.walls.every(w => w.height >= 0.55)).toBe(true);
+    for (const [x, z] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      launch(world, at(6*x, 6*z), vel(-9*x, -9*z));
+      run(world, 1.5, () => {
+        const p = ballOf(world).position;
+        return p.x*x + p.z*z < 1;
+      });
+      const p = ballOf(world).position;
+      expect(p.x*x + p.z*z).toBeLessThan(1);
+      expect(p.y).toBeCloseTo(R + 0.7, 1);
+    }
+  });
+
+  it('rejects checkpoints too close to fractional bridge lips and diagonal arena edges', async () => {
+    const arena = await createWorld('coliseum');
+    arena.addBall('a', at(6.8, 6.8));
+    expect(ballOf(arena).lastSafePosition.x).toBe(COURSES.coliseum.tee.x);
+    const fork = await createWorld('fork');
+    fork.addBall('a', at(0, 3.8));
+    expect(ballOf(fork).lastSafePosition.x).toBe(COURSES.fork.tee.x);
+    fork.addBall('b', at(0, 3.7));
+    expect(ballOf(fork, 'b').lastSafePosition.x).toBe(0);
+  });
 
   it('clears a low moving saw when timed at the apex', async () => {
     const world=await createWorld('meadow',[trap('saw',-8,1)]);
@@ -707,5 +734,68 @@ describe('built-in obstacles and micro-hop', () => {
     const events=run(world,0.65);
     expect(ofType(events,'wall_hit')).toHaveLength(1);
     expect(ballOf(world).position.x).toBeGreaterThan(-11.8);
+  });
+});
+
+describe('new contraptions and modifiers', () => {
+  it('launches a rolling ball from a spring along the rotated arrow', async () => {
+    const world = await createWorld('meadow', [trap('spring_pad', -8, 1, 6)]);
+    launch(world, at(-8.5, 1.5), vel(3, 0));
+    const events = run(world, 1, e => ofType(e, 'trap_touched').length > 0);
+    expect(ofType(events, 'trap_touched')[0]).toMatchObject({ trapId: 'spring_pad', ownerId: 'owner' });
+    expect(ballOf(world).velocity.y).toBeGreaterThan(8);
+    expect(ballOf(world).velocity.z).toBeCloseTo(2, 1);
+    let maxY = 0;
+    run(world, 1, () => { maxY = Math.max(maxY, ballOf(world).position.y - R); });
+    expect(maxY).toBeCloseTo(2, 1);
+  });
+
+  for (const turbo of [false, true]) {
+    it('kinematic piston hits once during punch, turbo=' + turbo, async () => {
+      const world = await createWorld('meadow', [trap('piston', -9, 0)]);
+      world.setTurbo(turbo);
+      world.addBall('a', at(-7, 0.5));
+      const events = run(world, 0.55);
+      const touches = ofType(events, 'trap_touched');
+      expect(touches).toHaveLength(1);
+      expect(touches[0]).toMatchObject({ trapId: 'piston', ownerId: 'owner' });
+      expect(touches[0].time).toBeGreaterThan(0.45);
+      expect(ballOf(world).velocity.x).toBeCloseTo(12 * (turbo ? 1.35 : 1), 0);
+      expect(ofType(run(world, 1), 'trap_touched')).toHaveLength(0);
+    });
+  }
+
+  it('only extended spikes kill, and the checkpoint stays outside the grate', async () => {
+    const world = await createWorld('meadow', [trap('spike_trap', -8, 1)]);
+    world.addBall('a', at(-7.5, 1.5));
+    expect(ofType(run(world, 2.08), 'ball_died')).toHaveLength(0);
+    const events = run(world, 0.05);
+    expect(events[0]).toMatchObject({ type: 'trap_touched', trapId: 'spike_trap', ownerId: 'owner' });
+    expect(events[1]).toMatchObject({ type: 'ball_died', cause: 'spike_trap' });
+    expect(ballOf(world).lastSafePosition.x).toBe(COURSES.meadow.tee.x);
+  });
+
+  it('a correctly timed hop clears extended spikes', async () => {
+    const world = await createWorld('meadow', [trap('spike_trap', -8, 1)]);
+    world.setRoundTime(2.15);
+    world.addBall('a', at(-9.5, 1.5));
+    world.shoot('a', { x: 1, z: 0 }, 10);
+    expect(world.hop('a')).toBe(true);
+    expect(ofType(run(world, 0.4), 'ball_died')).toHaveLength(0);
+    expect(ballOf(world).position.x).toBeGreaterThan(-6);
+  });
+
+  it('honours disabled ball collisions and hop after the ghost grace time', async () => {
+    const world = await createWorld();
+    world.setBallCollisions(false);
+    world.setHopEnabled(false);
+    world.addBall('a', at(-8, 0.5));
+    world.addBall('b', at(-6, 0.5));
+    run(world, 1.6);
+    world.shoot('a', { x: 1, z: 0 }, 8);
+    expect(world.hop('a')).toBe(false);
+    expect(ofType(run(world, 1), 'ball_bumped')).toHaveLength(0);
+    expect(ballOf(world, 'b').position.x).toBeCloseTo(-6);
+    expect(ballOf(world).position.x).toBeGreaterThan(-6);
   });
 });
