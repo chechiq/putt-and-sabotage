@@ -27,9 +27,6 @@ export class Feedback {
         if (e.phase === 'PARTY_BOX') this.sound.play('place');
         if (e.phase === 'TIEBREAKER') this.sound.play('fanfare');
         break;
-      case 'hurry':
-        if (m.phase === 'PLAY_PHASE') this.sound.setHurry(true);
-        break;
       case 'trap_placed':
         this.sound.play('place', { position: e.trap.position });
         break;
@@ -39,7 +36,6 @@ export class Feedback {
         break;
       case 'player_finished':
         callout(cup, e.holeInOne ? 'ХОУЛ-ИН-ВАН!' : 'ГОЛ!', m.players.find((p) => p.id === e.playerId)!.color);
-        this.sound.play('fanfare');
         break;
       case 'round_scored':
         if (e.result.outcome !== 'partial') this.sound.play('trombone');
@@ -137,8 +133,9 @@ export class Feedback {
     );
     if (surface === 'ice' && this.lastSurface !== surface) this.sound.play('ice', { position: ball?.position });
     this.lastSurface = surface;
+    this.sound.setHurry(m.phase === 'PLAY_PHASE' && m.hurry, m.timeLeft ?? 0);
     const seconds = Math.ceil(m.timeLeft ?? 0);
-    if (this.previous !== seconds && seconds > 0 && seconds <= 3 && m.phase !== 'SCORE_PHASE')
+    if (this.previous !== seconds && seconds > 0 && seconds <= (m.hurry ? 5 : 3) && m.phase !== 'SCORE_PHASE')
       this.sound.play('countdown');
     this.previous = seconds;
     if (active) {

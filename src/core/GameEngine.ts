@@ -28,6 +28,7 @@ export class GameEngine {
   readonly rules = new GameStateMachine();
   private taunts: EngineOutput['taunts'] = [];
   /** Seconds until the next taunt per player. */
+  private readonly celebrated = new Set<PlayerId>();
   private readonly tauntWait = new Map<PlayerId, number>();
 
   constructor(readonly physics: IPhysicsWorld) {}
@@ -90,11 +91,18 @@ export class GameEngine {
       case 'shoot': return rules.mayShoot(id) && physics.shoot(id, action.dir, action.speed) ? OK : REFUSED;
       case 'hop': return this.controlsBall(id) && physics.hop(id) ? OK : REFUSED;
       case 'respawn': return this.controlsBall(id) && physics.requestRespawn(id) ? OK : REFUSED;
-      case 'taunt':
-        if (!this.state.players.some(p => p.id === id) || (this.tauntWait.get(id) ?? 0) > 0) return REFUSED;
+      case 'taunt': {
+        const p = this.state.players.find(q => q.id === id);
+        if (!p || (this.state.phase !== 'PLAY_PHASE' && this.state.phase !== 'TIEBREAKER') ||
+          (this.tauntWait.get(id) ?? 0) > 0) return REFUSED;
+        if (p.finished) {
+          if (this.celebrated.has(id) || p.finishTime === null || physics.roundTime - p.finishTime > 3) return REFUSED;
+          this.celebrated.add(id);
+        }
         this.tauntWait.set(id, TIMERS.tauntCooldown);
         this.taunts.push({ playerId: id, tauntId: action.tauntId });
         return OK;
+      }
       // Ghosts are only drawn; the client and the network handle them.
       case 'ghost': return OK;
     }
@@ -152,6 +160,7 @@ export class GameEngine {
 
   private enterPhase(phase: MatchState['phase']): void {
     if (phase === 'PARTY_BOX') {
+      this.celebrated.clear();
       this.physics.resetRound();
       this.syncTraps();
     } else if (phase === 'PLAY_PHASE' || phase === 'TIEBREAKER') {

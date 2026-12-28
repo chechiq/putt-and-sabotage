@@ -87,7 +87,7 @@ export const TIMERS = {
   spawnGhostTime: 1.5,
   spawnGhostDistance: 0.8,
   attribution: 3.5,
-  tauntCooldown: 2.5,
+  tauntCooldown: 3,
 } as const;
 
 export const RULES = {
@@ -249,7 +249,7 @@ export const NET = {
   stunUrls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'],
 } as const;
 
-export const AUDIO = { maxVoices: 16, soundCooldown: 0.04, reverbTime: 0.65 } as const;
+export const AUDIO = { maxVoices: 16, soundCooldown: 0.04, reverbTime: 0.45 } as const;
 
 export const BUILD_INPUT = { rotateClickMs: 200, rotateClickPx: 6 } as const;
 

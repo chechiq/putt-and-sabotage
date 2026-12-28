@@ -505,6 +505,7 @@ export type SoundId =
   | 'stroke' | 'hop' | 'wall' | 'clack' | 'land' | 'cup' | 'fanfare' | 'death' | 'respawn'
   | 'ramp' | 'boost' | 'ice' | 'glue' | 'bumper' | 'fan' | 'windmill' | 'saw' | 'cannon' | 'cannon_telegraph'
   | 'portal' | 'blackhole' | 'coin' | 'bomb' | 'place' | 'rotate' | 'near_miss'
+  | 'spring_pad' | 'piston' | 'spike_trap'
   | 'taunt1' | 'taunt2' | 'taunt3' | 'taunt4'
   | 'ui_click' | 'ui_hover' | 'ui_error' | 'countdown' | 'score_tick' | 'trombone' | 'victory';
 
@@ -515,7 +516,7 @@ export interface ISoundEngine {
   /** Continuous rolling sound of the local ball. */
   setRolling(surface: SurfaceType | null, speed: number, position: Vec3): void;
   setListener(position: Vec3, right: Vec3, forward: Vec3): void;
-  setHurry(active: boolean): void;
+  setHurry(active: boolean, secondsLeft?: number): void;
   setAmbience(active: boolean): void;
   setVolumes(master: number, music: number, effects: number): void;
   dispose(): void;
