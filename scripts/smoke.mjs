@@ -81,6 +81,7 @@ try {
   assert(placed);
   await phase('PLAY_PHASE');
   await snap('play');
+  await page.locator('.taunts summary').click();
   await page.locator('[data-action="taunt:1"]').click();
   assert.match(await page.locator('.strokes').innerText(), /0\/8/);
   await page.mouse.move(640, 350);
@@ -101,15 +102,15 @@ try {
   await page.keyboard.press('Space');
   await snap('shot');
   assert.match(await page.locator('.strokes').innerText(), /потрачен/);
-  await page.keyboard.down('KeyQ');
+  await page.keyboard.down('KeyA');
   await page.waitForTimeout(550);
-  await page.keyboard.up('KeyQ');
+  await page.keyboard.up('KeyA');
   await page.keyboard.press('Tab');
   await page.waitForTimeout(700);
   await page.locator('[data-action=exit]').click();
   await page.locator('.modal [type=submit]').click();
   await phase('LOBBY');
-  for (const course of ['islands', 'bastion', 'meadow']) {
+  for (const course of ['islands', 'bastion', 'fork', 'coliseum', 'meadow']) {
     await page.locator('[data-action="course:' + course + '"]').click();
     await page.waitForTimeout(400);
   }

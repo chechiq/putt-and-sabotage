@@ -43,6 +43,8 @@ export class Prediction {
     const { physics } = this.engine;
     if (Math.abs(s.roundTime - physics.roundTime) > 0.1) physics.setRoundTime(s.roundTime);
     for (const b of s.balls) {
+      const player = this.engine.state.players.find(p=>p.id===b.id);
+      if (!player || player.finished || player.retired) continue;
       const current = physics.getBall(b.id);
       if (!current) continue;
       if (b.m !== 'active') {
@@ -62,7 +64,7 @@ export class Prediction {
       physics.setBallState(b.id, { position: blend(pos, b.p, k), velocity: blend(current.velocity, b.v, k) });
     }
     for (const b of s.balls)
-      if (b.m === 'active' && !physics.getBall(b.id)) {
+      if (b.m === 'active' && this.engine.controlsBall(b.id) && !physics.getBall(b.id)) {
         physics.addBall(b.id, vec(b.p));
         physics.setBallState(b.id, { position: vec(b.p), velocity: vec(b.v), teleportSeq:b.teleportSeq });
       }

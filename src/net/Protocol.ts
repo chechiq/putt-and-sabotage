@@ -6,7 +6,9 @@ export function cleanProfile(p: PlayerProfile | null, id: string): PlayerProfile
       !/^#[0-9a-f]{6}$/i.test(p.color) || !HAT_IDS.includes(p.hatId) ||
       !['solid','stripe','dots','star'].includes(p.pattern)) return null;
   const name = p.name.replace(/[<>&"'\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,20);
-  return { id, name:name || 'Игрок', color:p.color, pattern:p.pattern, hatId:p.hatId, bot:null };
+  const customTaunt=typeof p.customTaunt==='string'
+    ? p.customTaunt.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,18) : '';
+  return { ...(customTaunt ? {customTaunt} : {}), ...(p.tauntPreset==='modest' ? {tauntPreset:'modest' as const} : {}), id, name:name || 'Игрок', color:p.color, pattern:p.pattern, hatId:p.hatId, bot:null };
 }
 
 /** Verify the wire shape here. The host's GameEngine checks the live phase, turn and course. */
@@ -64,6 +66,7 @@ export class SnapshotBuffer {
   push(frame: Snapshot, at: number): boolean {
     if (frame?.type!=='snapshot' || !Number.isSafeInteger(frame.seq) || frame.seq<=this.latest ||
         !Number.isFinite(frame.roundTime) || !Array.isArray(frame.balls) || frame.balls.length>4 ||
+        !frame.balls.every(b=>b && Number.isSafeInteger(b.teleportSeq) && b.teleportSeq>=0) ||
         !Array.isArray(frame.pucks) || frame.pucks.length>24 ||
         ![...frame.balls,...frame.pucks].every(x=>x && tuple(x.p) && tuple(x.v))) return false;
     const prev = this.frames.at(-1);

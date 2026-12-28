@@ -67,6 +67,8 @@
 #putt-ui .bot-row {display:flex;align-items:center;gap:.7em;margin:0 0 1.25em}
 #putt-ui .bot-row .options {margin:0;gap:.26em;flex:1}
 #putt-ui .bot-row button {padding:.58em .47em;min-width:2.1em}
+#putt-ui .bot-row .options:last-child {flex:1.28}
+#putt-ui .bot-row .options:last-child button {flex:auto}
 #putt-ui .bot-row button:disabled:not(.selected) {opacity:.55}
 #putt-ui .actions {display:grid;gap:.95em;text-align:center}
 #putt-ui .network {gap:.6em}
@@ -126,12 +128,20 @@
 #putt-ui kbd {font:1000 .9em 'Nunito',sans-serif;color:white;background:var(--line);border-radius:.4em;padding:.1em .42em;box-shadow:0 2px #091a2b}
 #putt-ui .selection,#putt-ui .watch {bottom:12%;gap:1em}
 #putt-ui .selection img {width:3.8em;height:3.8em;object-fit:contain}
+#putt-ui .selection svg {color:#089079}
 #putt-ui .selection strong {font-size:1.24em}
 #putt-ui .selection small,#putt-ui .watch b {display:block}
 #putt-ui .invalid {color:#b8261a}
 #putt-ui .watch {text-align:center;bottom:calc(3.2% + 4em + 16px)}
 #putt-ui .taunts {left:auto;right:2%;bottom:3%;font-size:.86em;flex-direction:column;align-items:stretch}
-#putt-ui .taunts button {justify-content:flex-start}
+#putt-ui .taunts summary {cursor:pointer;background:var(--ink);color:#fff;border-radius:1em;padding:.8em 1em;text-align:center}
+#putt-ui .taunts[open] {display:flex;flex-direction:column-reverse;gap:.45em}
+#putt-ui .taunts button {justify-content:flex-start;max-width:23vw;white-space:normal;overflow-wrap:anywhere}
+#putt-ui .feed {display:none;position:absolute;left:2%;top:calc(3% + 4em);gap:.34em;justify-items:start}
+#putt-ui[data-phase=PLAY_PHASE] .feed {display:grid}
+#putt-ui .feed div {background:#0b223eeb;color:#fff4bb;border-radius:.72em;padding:.45em .78em;display:flex;align-items:center;gap:.42em;animation:fade-feed 4.2s forwards}
+#putt-ui .feed b {max-width:11vw}
+@keyframes fade-feed {0%{transform:translateX(-1em);opacity:0}6%,80%{opacity:1;transform:none}100%{opacity:0}}
 #putt-ui .strokes {bottom:3%;flex-direction:column;align-items:flex-start}
 #putt-ui .strokes strong {font-size:1.25em}
 #putt-ui .hop {opacity:.55}
@@ -212,6 +222,9 @@
   #putt-ui .crate-title {font-size:5.7vw}
   #putt-ui .leaders {top:11%;font-size:.83em}
   #putt-ui .hints {white-space:normal;flex-wrap:wrap;width:94%}
+  #putt-ui .watch {bottom:calc(3.2% + 6em + 16px)}
+  #putt-ui .watch ~ .taunts {bottom:calc(3.2% + 12em + 16px)}
+  #putt-ui .timing {top:7%;font-size:.85em}
   #putt-ui .session,#putt-ui .timer {font-size:2.5vw}
   #putt-ui .awards {display:grid;grid-template-columns:repeat(2,1fr)}
   #putt-ui .awards .panel {max-width:42vw}

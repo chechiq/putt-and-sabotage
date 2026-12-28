@@ -86,7 +86,10 @@ export function modal(dialog: Dialog, settings: Settings, icons: UIIcons, netDis
         <h3>Узор</h3>
         ${options('pattern', patterns, p.pattern, ['Однотонный', 'Полоса', 'Горошек', 'Звезда'])}
         <h3>Шапка</h3>
-        <div class="hats">${HAT_IDS.map(hatId => button('hatId:' + hatId, ball(icons, { ...p, hatId }) + hats[hatId], p.hatId === hatId ? 'selected' : '')).join('')}</div>`;
+        <div class="hats">${HAT_IDS.map(hatId => button('hatId:' + hatId, ball(icons, { ...p, hatId }) + hats[hatId], p.hatId === hatId ? 'selected' : '')).join('')}</div>
+        <h3>Реплики · 1–4</h3>
+        ${options('tauntPreset',['classic','modest'],p.tauntPreset ?? 'classic',['Классика тролля','Скромный'])}
+        ${field('customTaunt',p.customTaunt ?? '','Своя фраза · 4','text','maxlength="18" placeholder="До 18 символов"')}`;
       break;
     }
     case 'rules':

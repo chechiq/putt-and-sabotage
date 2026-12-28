@@ -19,6 +19,7 @@ const emptyStats = (): MatchStats => ({
 
 function newPlayer(p: PlayerProfile): PlayerState {
   return {
+    tauntPreset:p.tauntPreset, customTaunt:p.customTaunt,
     id: p.id, name: p.name, color: p.color, pattern: p.pattern, hatId: p.hatId, bot: p.bot,
     connected: true, score: 0, strokes: 0, finished: false, finishOrder: null, finishTime: null, retired: false,
     hopAvailable: true, hasCoin: false, isComebackEligible: false, lastSafePosition: null,
@@ -299,6 +300,11 @@ export class GameStateMachine implements IGameStateMachine {
 
   private checkBuildOver(): void {
     const s = this.data;
+    // Leave the final ready checks visible for a short host-authoritative beat.
+    if (s.config.mode === 'online' && s.players.every(p=>p.buildDone) && s.players.some(p=>p.card)) {
+      s.timeLeft = Math.min(s.timeLeft ?? 0, .85);
+      return;
+    }
     // Bombs with nothing on the course and nobody left who could add something.
     const waiting = s.players.filter((p) => !p.buildDone);
     if (s.traps.length === 0 && waiting.every((p) => p.card?.trapId === 'bomb')) {
@@ -318,6 +324,7 @@ export class GameStateMachine implements IGameStateMachine {
     p.hopAvailable = true;
     p.hasCoin = false;
     p.lastSafePosition = this.course ? { ...this.course.tee } : null;
+    delete p.lastTrapId;
     p.lastTrapOwnerId = null;
     p.lastTrapTime = 0;
     p.lastBumpedByPlayerId = null;
@@ -385,6 +392,7 @@ export class GameStateMachine implements IGameStateMachine {
         p.lastBumpedTime = event.time;
         break;
       case 'trap_touched':
+        p.lastTrapId=event.trapId;
         p.lastTrapOwnerId = event.ownerId;
         p.lastTrapTime = event.time;
         break;
@@ -437,8 +445,9 @@ export class GameStateMachine implements IGameStateMachine {
         tally.ram++;
         killer.stats.ramKills++;
       }
-      this.emit({ type: 'kill_credit', playerId: killer.id, victimId: p.id, kind: credit.kind });
+      this.emit({ type: 'kill_credit', trapId:credit.kind==='trapKill' ? p.lastTrapId : undefined, playerId: killer.id, victimId: p.id, kind: credit.kind });
     }
+    delete p.lastTrapId;
     p.lastTrapOwnerId = null;
     p.lastBumpedByPlayerId = null;
   }

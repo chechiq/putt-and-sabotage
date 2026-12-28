@@ -62,7 +62,7 @@ export class Controls {
           this.orbitStart = { ...this.cursor, time: performance.now(), moved: false };
         } else if (e.button === 0 && !this.orbitStart) {
           if (phase === 'BUILD_PHASE') {
-            if (this.lastPhase !== phase || performance.now() < this.buildInputUnlockTime || !e.isPrimary) return;
+            if (this.lastPhase !== phase || e.timeStamp < this.buildInputUnlockTime || !e.isPrimary) return;
             this.buildPointer = e.pointerId;
             canvas.setPointerCapture(e.pointerId);
             return;

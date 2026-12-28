@@ -253,6 +253,8 @@ export interface IPhysicsWorld {
 // ---------------------------------------------------------------- match rules
 
 export interface PlayerProfile {
+  tauntPreset?: 'classic' | 'modest';
+  customTaunt?: string;
   id: PlayerId;
   name: string;
   color: string;
@@ -276,6 +278,7 @@ export interface PlayerState extends PlayerProfile {
   hasCoin: boolean;
   isComebackEligible: boolean;
   lastSafePosition: Vec3 | null;
+  lastTrapId?: TrapId;
   lastTrapOwnerId: PlayerId | null;
   lastTrapTime: number;
   lastBumpedByPlayerId: PlayerId | null;
@@ -363,7 +366,7 @@ export type GameEvent =
   | { type: 'item_lost'; playerId: PlayerId; trapId: TrapId }
   | { type: 'hurry' }
   | { type: 'player_finished'; playerId: PlayerId; strokes: number; holeInOne: boolean }
-  | { type: 'kill_credit'; playerId: PlayerId; victimId: PlayerId; kind: 'trapKill' | 'ramKill' }
+  | { type: 'kill_credit'; trapId?:TrapId; playerId: PlayerId; victimId: PlayerId; kind: 'trapKill' | 'ramKill' }
   | { type: 'near_miss_credit'; playerId: PlayerId }
   | { type: 'round_scored'; result: RoundResult }
   | { type: 'match_over'; ranking: PlayerId[] };

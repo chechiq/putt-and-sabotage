@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BALL, CUP, TAUNTS, TRAPS } from '../constants';
+import { BALL, CUP, tauntLines, TRAPS } from '../constants';
 import { createRng, yawOf, forwardOf, rotatedFootprint } from '../core/shared';
 import { trapPosition } from '../core/BuildGrid';
 import { trapMotion } from '../traps/motion';
@@ -28,10 +28,44 @@ interface Ghost {
   trapId: GhostView["trapId"];
   key: string;
   model: TrapModel;
-  tint: T.MeshBasicMaterial;
+  tint: (color:string)=>void;
   base: T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>;
   restore: () => void;
 }
+// Preserve the model's vertex paint, lighting and animated shader details.
+function ghostMaterials(root:T.Object3D) {
+  const swaps: {mesh:T.Mesh; original:T.Material; preview:T.MeshStandardMaterial; color:T.Color}[]=[];
+  root.traverse(mesh=>{
+    if(!(mesh instanceof T.Mesh) || Array.isArray(mesh.material)) return;
+    mesh.castShadow=false;
+    const original=mesh.material;
+    if(original instanceof T.ShaderMaterial) return;
+    const color=original.color?.clone() ?? new T.Color(0xffffff);
+    const preview=new T.MeshStandardMaterial({
+      vertexColors:!!original.vertexColors, map:original.map ?? null, side:original.side,
+      transparent:true, opacity:.64, depthWrite:false, roughness:.74, emissiveIntensity:.28,
+    });
+    swaps.push({mesh,original,preview,color});
+    mesh.material=preview;
+  });
+  const owner=new T.Color();
+  return {
+    tint(value:string) {
+      owner.set(value);
+      for(const {preview,color} of swaps) {
+        preview.color.copy(color).lerp(owner,.65);
+        preview.emissive.copy(owner);
+      }
+    },
+    restore() {
+      for(const {mesh,original,preview} of swaps) {
+        mesh.material=original;
+        preview.dispose();
+      }
+    },
+  };
+}
+
 function tintObjects(root: T.Object3D, mat: T.Material): () => void {
   const saved = new Map<T.Mesh,T.Material|T.Material[]>();
   root.traverse(obj => {
@@ -205,7 +239,10 @@ export class SceneManager implements ISceneManager {
       this.placed.delete(uid);
     }
     for (const state of traps) {
-      if (this.placed.has(state.uid)) continue;
+      if (this.placed.has(state.uid)) {
+        this.hideCoin(state.uid,false);
+        continue;
+      }
       const color = this.players.get(state.ownerId)?.color ?? '#ffffff';
       const model = this.assets.createTrap(state.trapId,color,state.portalRole);
       model.root.position.copy(state.position);
@@ -219,7 +256,6 @@ export class SceneManager implements ISceneManager {
     g.restore();
     g.model.root.removeFromParent();
     g.model.dispose();
-    g.tint.dispose();
     release(g.base);
   }
 
@@ -236,9 +272,7 @@ export class SceneManager implements ISceneManager {
       let g = this.ghosts.get(v.playerId);
       if (!g) {
         const model = this.assets.createTrap(v.trapId,v.color,v.portalRole);
-        const tint = new T.MeshBasicMaterial({transparent:true,opacity:.58,depthWrite:false,toneMapped:false});
-        const restore = tintObjects(model.root,tint);
-        model.root.traverse(o=>{ o.castShadow=false; });
+        const {tint,restore}=ghostMaterials(model.root);
         const base = new T.Mesh(new T.PlaneGeometry(.96,.96),
           new T.MeshBasicMaterial({transparent:true,opacity:.38,depthWrite:false,toneMapped:false}));
         base.rotation.x = -Math.PI/2;
@@ -249,7 +283,7 @@ export class SceneManager implements ISceneManager {
       const pos = trapPosition(this.course,v.trapId,v.cell,v.rot);
       const size = rotatedFootprint(v.trapId,v.rot);
       const color = v.valid===null?v.color:v.valid?'#3eff7e':'#ff2a42';
-      g.tint.color.set(color);
+      g.tint(color);
       g.base.visible = v.valid !== null;
       g.base.material.color.set(color);
       g.base.position.copy(pos);
@@ -393,7 +427,7 @@ export class SceneManager implements ISceneManager {
       case 'callout': fx.callout(e.position,e.text,e.color); break;
       case 'taunt': {
         const at = this.balls.get(e.playerId)?.model.root.position;
-        if (at) fx.callout(at,TAUNTS[e.tauntId],this.players.get(e.playerId)?.color??'#ffffff');
+        if (at) fx.callout(at,tauntLines(this.players.get(e.playerId))[e.tauntId],this.players.get(e.playerId)?.color??'#ffffff');
         break;
       }
     }

@@ -1,5 +1,5 @@
 import type { CourseId, GameEvent, IUIManager, LobbyView, MatchState, Quality, Settings, TauntId, UIIcons, UIIntent, UIView } from '../types';
-import { NET } from '../constants';
+import { NET, TRAP_SPECS } from '../constants';
 import { lobby, modal, type Dialog } from './lobby';
 import { hud, liveKey, paintPicks } from './hud';
 import './styles.css';
@@ -8,6 +8,7 @@ export class UIManager implements IUIManager {
   private root = document.createElement('div');
   private screen = document.createElement('div');
   private overlay = document.createElement('div');
+  private feed = document.createElement('div');
   private banner = document.createElement('div');
   private cancel = new AbortController();
   private handler?: (intent: UIIntent) => void;
@@ -25,7 +26,9 @@ export class UIManager implements IUIManager {
     this.root.id = 'putt-ui';
     this.banner.className = 'toast';
     this.banner.role = 'status';
-    this.root.append(this.screen, this.overlay, this.banner);
+    this.feed.className='feed';
+    this.feed.setAttribute('aria-live','polite');
+    this.root.append(this.screen, this.feed, this.overlay, this.banner);
     container.append(this.root);
     // Never let HUD gestures become shots, placements, camera moves or context menus.
     for (const event of ['pointerdown', 'pointerup', 'pointermove', 'wheel', 'mousedown', 'mouseup', 'dblclick', 'contextmenu']) {
@@ -46,6 +49,7 @@ export class UIManager implements IUIManager {
       const field = e.target;
       if (!(field instanceof HTMLInputElement)) return;
       if (field.name === 'code') field.value = field.value.toUpperCase();
+      if (field.name==='customTaunt') this.settings.profile.customTaunt=field.value.slice(0,18);
       if (field.name === 'name') this.settings.profile.name = field.value;
       if (field.type === 'range' || field.type === 'checkbox' && this.dialog === 'rules') {
         if (field.type === 'range') {
@@ -87,6 +91,7 @@ export class UIManager implements IUIManager {
 
   private open(dialog?: Dialog) {
     if (this.dialog === 'profile' && !dialog) {
+      this.settings.profile.customTaunt=this.settings.profile.customTaunt?.trim();
       this.settings.profile.name = this.settings.profile.name.trim() || 'Игрок';
       this.changed(false);
     }
@@ -128,7 +133,7 @@ export class UIManager implements IUIManager {
       case 'difficulty': this.settings.config.difficulty = value as Settings['config']['difficulty']; break;
       case 'targetScore': this.settings.config.targetScore = Number(value); break;
       case 'quality': this.settings.quality = value as Quality; break;
-      case 'pattern': case 'hatId': case 'color':
+      case 'tauntPreset': case 'pattern': case 'hatId': case 'color':
         this.settings.profile = { ...this.settings.profile, [key]: value }; break;
       default: return;
     }
@@ -180,7 +185,9 @@ export class UIManager implements IUIManager {
     const key = liveKey(view);
     if (key !== this.lastKey) {
       this.lastKey = key;
+      const expanded = this.screen.querySelector<HTMLDetailsElement>('.taunts')?.open;
       this.screen.innerHTML = hud(view, this.icons, s.config.mode === 'online' && !this.room?.isHost);
+      if (expanded) this.screen.querySelector('.taunts')?.setAttribute('open','');
     }
     if (s.phase === 'PARTY_BOX') paintPicks(this.screen, view);
     const timer = this.screen.querySelector('.timer b');
@@ -197,10 +204,33 @@ export class UIManager implements IUIManager {
     }
   }
 
+  private feedEntry(match:MatchState, actor:string, label:string, victim?:string) {
+    const row=document.createElement('div');
+    const name=(id:string)=>{
+      const p=match.players.find(q=>q.id===id);
+      const b=document.createElement('b');
+      b.textContent=p?.name ?? '';
+      b.style.color=p?.color ?? '#fff';
+      return b;
+    };
+    row.append(name(actor),label);
+    if(victim) row.append(name(victim));
+    if(this.feed.childElementCount>=3) this.feed.firstChild?.remove();
+    this.feed.append(row);
+    window.setTimeout(()=>row.remove(),4200);
+  }
+
   handleGameEvent(event: GameEvent, match: MatchState) {
+    if(event.type==='kill_credit') {
+      const label=event.kind==='ramKill' ? 'Таран' : event.trapId ? TRAP_SPECS[event.trapId].name : 'Ловушка';
+      this.feedEntry(match,event.playerId,' ['+label+'] ✕ ',event.victimId);
+    }
+    if(event.type==='player_finished' && match.players.find(p=>p.id===event.playerId)?.hasCoin)
+      this.feedEntry(match,event.playerId,' ● Монета +45');
     if (event.type === 'hurry' && match.phase === 'PLAY_PHASE') this.showBanner('ПОТОРОПИСЬ!', '#ffcb43', 2);
     if (event.type === 'phase_changed') {
       this.banner.hidden = true;
+      if(event.phase==='PLAY_PHASE') this.feed.replaceChildren();
       if (event.phase === 'TIEBREAKER') this.showBanner('СУПЕРФИНАЛ!', '#ffe780', 3);
     }
   }

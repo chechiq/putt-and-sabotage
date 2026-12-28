@@ -265,8 +265,12 @@ export const TRAP_IDS = Object.keys(TRAP_SPECS) as TrapId[];
 export const COURSE_IDS: CourseId[] = ['meadow', 'islands', 'bastion', 'fork', 'coliseum'];
 export const HAT_IDS: HatId[] = ['none', 'cap', 'tophat', 'crown', 'propeller', 'viking', 'duck', 'halo'];
 export const PLAYER_COLORS = ['#ff5a4f', '#3fa7ff', '#ffc83d', '#58d26b', '#b06bff', '#ff8ad1'] as const;
-export const TAUNTS: Record<TauntId, string> = { 1: 'ХА-ХА!', 2: 'ПОДЛО!', 3: 'ОЙ!', 4: 'СЮДА!' };
-
+const classic: Record<TauntId,string> = { 1:'ЛОХ!', 2:'КРЫСА!', 3:'СЮДА!', 4:'МИМО!' };
+const modest: Record<TauntId,string> = { 1:'КРАСИВО!', 2:'ПОДЛО!', 3:'ОЙ ВСЁ!', 4:'ГГ!' };
+export function tauntLines(p?: { tauntPreset?:string; customTaunt?:string }) {
+  const lines=p?.tauntPreset==='modest' ? modest : classic;
+  return p?.customTaunt ? {...lines,4:p.customTaunt} : lines;
+}
 export const NET = {
   peerPrefix: 'puttsabotage-',
   codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',

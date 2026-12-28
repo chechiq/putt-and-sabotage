@@ -50,6 +50,7 @@ export class Feedback {
   }
   events(physics: PhysicsEvent[], game: GameEvent[], m: MatchState) {
     const scene = this.scene;
+    const credits=new Set(game.flatMap(g=>g.type==='near_miss_credit'?[g.playerId]:[]));
     for (const e of physics) {
       if (e.type === 'coin_returned') {
         scene.hideCoin(e.trapUid, false);
@@ -107,7 +108,7 @@ export class Feedback {
           break;
         }
         case 'near_miss':
-          if (game.some((g) => g.type === 'near_miss_credit' && g.playerId === e.playerId)) {
+          if (credits.delete(e.playerId)) {
             play('near_miss');
             scene.playVfx({ type: 'callout', position, text: 'В МИЛЛИМЕТРЕ!', color: '#bbff63' });
           }

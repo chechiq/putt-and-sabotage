@@ -29,6 +29,7 @@ export function readSettings(): Settings {
       )
     ) {
       s.profile.name = s.profile.name.trim().slice(0, 16) || 'Игрок';
+      s.profile.customTaunt = typeof s.profile.customTaunt==='string' ? s.profile.customTaunt.trim().slice(0,18) : '';
       const legacy = s.config as Settings['config'] & {fillWithBots?:boolean};
       s.config = {...defaults.config,...legacy};
       if (!Number.isInteger(legacy.botCount) || legacy.botCount < 0 || legacy.botCount > 3)

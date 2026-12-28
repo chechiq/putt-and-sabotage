@@ -72,6 +72,13 @@ it('admits guests, upserts profiles, starts a match, rejects newcomers and tears
     guest.sendAction({type:'hop',playerId:'p1'});
     guest.sendAction({type:'hop',playerId:'g2'});
     expect(h.onAction).toHaveBeenCalledOnce();
+    guest.sendAction({type:'place',playerId:'g2',cell:{cx:1,cz:2},trapId:'fan',rot:0});
+    expect(g.onHostPacket).toHaveBeenLastCalledWith({type:'PLACE_REJECTED',reason:'bad_target'});
+    const place={type:'place',playerId:'g2',cell:{cx:1,cz:2},trapId:'fan',rot:0,y:1.6} as const;
+    guest.sendAction(place);
+    expect(h.onAction).toHaveBeenLastCalledWith(place);
+    host.rejectPlacement('g2','occupied');
+    expect(g.onHostPacket).toHaveBeenLastCalledWith({type:'PLACE_REJECTED',reason:'occupied'});
     host.sendSnapshot({type:'snapshot',seq:5,roundTime:1,pucks:[],balls:[]});
     expect(g.onSnapshot).toHaveBeenCalledOnce();
     expect(guest.sampleRemote(performance.now())?.seq).toBe(5);

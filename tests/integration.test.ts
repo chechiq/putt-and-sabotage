@@ -21,6 +21,30 @@ describe('world-space slingshot', () => {
   });
 });
 
+it('removes exhausted balls immediately, respects taunt limits and counts only one celebration',async()=>{
+  const engine=new GameEngine(await PhysicsWorld.create());
+  try {
+    const roster=fillBots([{id:'p1',name:'A',color:'#ffffff',pattern:'solid',hatId:'cap',bot:null}],2);
+    engine.startMatch({mode:'solo',seed:1,courseId:'meadow',targetScore:300,hopEnabled:true,...DEFAULT_OPTIONS},roster);
+    for(let i=0;i<245;i++) engine.update(.05);
+    const taunt={type:'taunt',tauntId:1,playerId:'p1'} as const;
+    expect(engine.act(taunt).ok).toBe(true);
+    expect(engine.act(taunt).ok).toBe(false);
+    engine.state.players[1].strokes=7;
+    engine.act({type:'respawn',playerId:roster[1].id});
+    engine.update(.05);
+    expect(engine.physics.getBall(roster[1].id)).toBeNull();
+    for(let i=0;i<64;i++) engine.update(.05);
+    expect(engine.physics.getBall(roster[1].id)).toBeNull();
+    engine.rules.handlePhysicsEvent({type:'goal',playerId:'p1',time:engine.physics.roundTime,hasCoin:false,position:engine.physics.course!.cup});
+    engine.update(.05);
+    expect(engine.physics.getBall('p1')).toBeNull();
+    expect(engine.act(taunt).ok).toBe(true);
+    for(let i=0;i<64;i++) engine.update(.05);
+    expect(engine.act(taunt).ok).toBe(false);
+  } finally {engine.physics.dispose();}
+});
+
 it('replicates simultaneous play and clears the guest and host worlds on rematch', async () => {
   const host = new GameEngine(await PhysicsWorld.create());
   const guest = new GameEngine(await PhysicsWorld.create());

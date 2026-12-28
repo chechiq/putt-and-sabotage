@@ -115,9 +115,9 @@ export class CameraController {
       const portrait = aspect <= .95;
       yaw = OVERVIEW + .29 + Math.sin(t * .13) * .32;
       pitch = .59;
-      sx = portrait ? 0 : .18;
+      sx = portrait ? 0 : .226;
       sy = portrait ? -.25 : .06;
-      distance = this.fit(yaw, pitch, portrait ? .88 : .575, portrait ? .28 : .63);
+      distance = this.fit(yaw, pitch, portrait ? .88 : .495, portrait ? .28 : .63);
     } else if (mode === 'party') {
       yaw = OVERVIEW + .43 * Math.sin(t * .38);
       pitch = .32;

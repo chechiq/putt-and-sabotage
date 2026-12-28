@@ -1,5 +1,5 @@
 import type { AwardId, MatchState, PlaceError, PlayerState, ScoreReason, UIIcons, UIView } from '../types';
-import { RULES, SUPER_BOMB_NAME, TAUNTS, TRAP_SPECS } from '../constants';
+import { RULES, SUPER_BOMB_NAME, tauntLines, TRAP_SPECS } from '../constants';
 import { ball, button, esc } from './lobby';
 import { icon } from './art';
 
@@ -72,7 +72,7 @@ function build(v: UIView, icons: UIIcons, p: PlayerState | undefined) {
   return `<div class="ui-interactive selection panel">
     ${placing ? itemIcon(icons,card) : icon('check')}
     <div>${placing ? `<strong>${card.superBomb ? SUPER_BOMB_NAME : TRAP_SPECS[card.trapId].name}</strong>
-      <small class="${v.placeError ? 'invalid' : ''}">${v.placeError ? labels[v.placeError] : action}</small>` : '<strong>Ждём остальных</strong>'}</div></div>
+      <small class="${v.placeError ? 'invalid' : ''}">${v.placeError ? labels[v.placeError] : action}</small>` : s.players.every(q=>q.buildDone)?'<strong>Все готовы!</strong>':'<strong>Ждём остальных</strong>'}</div></div>
     <div class="ui-interactive leaders panel"><h3>Строительство</h3>${s.players.map(q =>
       `<div>${nameTag(q)}${q.buildDone ? icon('check') : '…'}</div>`).join('')}</div>
     <div class="ui-interactive hints panel">
@@ -92,7 +92,8 @@ function play(v: UIView, p: PlayerState | undefined) {
     : `<div class="ui-interactive panel strokes">
         <strong>Удары ${p.strokes}/${RULES.strokeLimit}</strong>${hop}
         <small class="power"></small></div>`}
-    <div class="ui-interactive taunts row">${Object.entries(TAUNTS).map(([n, line]) => button('taunt:' + n, key(n,line))).join('')}</div>
+    <details class="ui-interactive taunts"><summary>Реплики · 1–4</summary>
+      ${Object.entries(tauntLines(p)).map(([n, line]) => button('taunt:' + n, key(n,esc(line)))).join('')}</details>
     <div class="ui-interactive panel hints">
     ${watching ? '' : key('ЛКМ', 'оттяни и отпусти') + key('R','возврат (+1)')}
     ${key('A / D · ← / →','камера')}${key('Tab','вид сверху')}</div>`;
