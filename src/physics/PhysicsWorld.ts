@@ -287,7 +287,8 @@ export class PhysicsWorld implements IPhysicsWorld {
   removeBall(playerId: PlayerId): void {
     const ball = this.balls.get(playerId);
     if (!ball || !this.world) return;
-    this.dropCoin(ball);
+    // A banked coin remains claimed for this round after the scorer despawns.
+    if (ball.mode !== 'finished') this.dropCoin(ball);
     this.infos.delete(ball.collider.handle);
     this.world.removeRigidBody(ball.body);
     this.balls.delete(playerId);

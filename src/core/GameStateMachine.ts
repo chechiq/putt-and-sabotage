@@ -1,5 +1,5 @@
 /** Match rules: phases, party box, building, strokes, credits, results. No rendering, no physics. */
-import { NEAR_MISS, RULES, TIMERS, TRAPS } from '../constants';
+import { DEFAULT_OPTIONS, NEAR_MISS, RULES, TIMERS, TRAPS } from '../constants';
 import type {
   BotPersona, CourseDefinition, GameEvent, IGameStateMachine, MatchConfig, MatchState, MatchStats, PartyCard,
   Phase, PhysicsEvent, PlaceError, PlaceRequest, PlaceResult, PlayerId, PlayerProfile, PlayerState, RotStep,
@@ -36,7 +36,7 @@ function emptyState(config: MatchConfig): MatchState {
 
 export class GameStateMachine implements IGameStateMachine {
   private data: MatchState = emptyState({
-    mode: 'solo', courseId: 'meadow', targetScore: RULES.defaultTargetScore, hopEnabled: true, fillWithBots: true, seed: 0,
+    mode: 'solo', courseId: 'meadow', targetScore: RULES.defaultTargetScore, hopEnabled: true, ...DEFAULT_OPTIONS, seed: 0,
   });
   private course: CourseDefinition | null = null;
   private events: GameEvent[] = [];

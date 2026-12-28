@@ -50,6 +50,8 @@ export class BotController implements IBotController {
 
   update(dt: number, ctx: BotContext): PlayerAction[] {
     const { match: m, physics } = ctx;
+    const difficulty=m.config.difficulty;
+    const reaction = {chill:1.55,normal:1,hard:.72}[difficulty];
     const slot = m.players.findIndex((p) => p.id === this.playerId);
     const p = m.players[slot];
     if (!p) return [];
@@ -63,7 +65,7 @@ export class BotController implements IBotController {
           ? 1.5 + slot * 0.95 + this.rng.range(0, 0.8)
           : m.phase === 'BUILD_PHASE'
             ? 3 + slot * 0.78 + this.rng.range(0, 1.3)
-            : 0.9 + slot * 0.7 + this.rng.range(0, 0.4);
+            : reaction * (0.9 + slot * 0.7 + this.rng.range(0, 0.4));
     }
     this.wait -= dt;
     const playerId = p.id;
@@ -75,6 +77,7 @@ export class BotController implements IBotController {
           let weight =
             this.rng.next() +
             (this.persona === 'troll' ? spec.hazardWeight : this.persona === 'sniper' ? -spec.hazardWeight : 0);
+          if (difficulty==='hard' && ['fan','piston','saw','spike_trap','blackhole'].includes(c.trapId)) weight += 1.4;
           if (c.trapId === 'bomb') weight += m.traps.length ? (m.impassableStreak ? 3 : 0.3) : -5;
           if (c.trapId === 'gold_coin' && m.players.some((q) => q.score > p.score)) weight += 1.3;
           return { weight, c };
@@ -98,10 +101,15 @@ export class BotController implements IBotController {
     const shot = this.search(ctx, ball.position, dt);
     if (!shot) return [];
     this.thinking = null;
-    this.wait = this.persona === 'chaotic' ? this.rng.range(3.2, 5.1) : this.rng.range(2.25, 3.25);
-    const spread = { sniper: 0.019, troll: 0.1, chaotic: 0.205 }[this.persona];
-    const angle = shot.angle + this.rng.range(-spread, spread);
-    const speed = clamp(shot.speed * (1 + this.rng.range(-spread, spread)), SHOT.minSpeed, SHOT.maxSpeed);
+    this.wait = reaction * this.rng.range(2.4,3.8);
+    const spread = {chill:10,normal:5.5,hard:2.5}[difficulty] * Math.PI/180;
+    const tricky = Math.cos(shot.angle-angleTo(ball.position,ctx.course.cup)) < .93 ||
+      (['islands','fork'].includes(ctx.course.id) && ball.position.x<3);
+    const slip = difficulty==='chill' && this.rng.next()<.12;
+    const miss = difficulty==='normal' && tricky && this.rng.next()<.30;
+    const angle = shot.angle + (miss ? this.rng.pick([-1,1])*spread : this.rng.range(-spread,spread));
+    const power = slip ? .38 : miss ? .76 : 1+this.rng.range(-spread,spread);
+    const speed = clamp(shot.speed*power,SHOT.minSpeed,SHOT.maxSpeed);
     this.jump = this.persona === 'chaotic' && this.rng.next() < 0.48 && speed > 9;
     const actions: PlayerAction[] = [{ type: 'shoot', playerId, dir: direction(angle), speed }];
     if (this.rng.next() < 0.06)
@@ -141,18 +149,21 @@ export class BotController implements IBotController {
       );
     const route = course.waypoints;
     const anchors = route.filter((w) => w.tags.includes('choke'));
-    const anchor = exit
+    const combo = match.config.difficulty === 'hard' && ['fan','piston'].includes(trapId)
+      ? match.traps.find(t => ['saw','blackhole','spike_trap'].includes(t.trapId)) : undefined;
+    const anchor = combo?.position ?? (exit
       ? route[route.length - 2]
       : this.persona === 'troll'
         ? this.rng.pick(anchors)
-        : this.rng.pick(route.slice(1, -1));
+        : this.rng.pick(route.slice(1, -1)));
     for (let i = 0; i < 32; i++) {
       const radius = i < 10 ? 1.6 : 5;
       const point = { x: anchor.x + this.rng.range(-radius, radius), z: anchor.z + this.rng.range(-radius, radius) };
       if (course.getSurfaceHeightAt(point.x, point.z) === null) continue;
       const target = course.id === 'bastion' && point.z < 3 ? route[3] : course.cup;
       let yaw = -angleTo(point, target);
-      if (trapId === 'fan') yaw = point.z > 0 ? -Math.PI / 2 : Math.PI / 2;
+      if (combo) yaw = -angleTo(point,combo.position);
+      else if (trapId === 'fan' || trapId === 'piston') yaw = point.z > 0 ? -Math.PI / 2 : Math.PI / 2;
       if (course.id === 'islands' && (trapId === 'ramp' || trapId === 'cannon')) yaw = 0;
       const step = TRAP_SPECS[trapId].rotationStep;
       const rot = ((Math.round((yaw * 4) / Math.PI / step) * step + 8) % 8) as RotStep;
@@ -171,11 +182,11 @@ export class BotController implements IBotController {
     if (s < 2) return false;
     if (this.jump) return true;
     return match.traps.some((t) => {
-      if (!['glue', 'saw', 'windmill'].includes(t.trapId)) return false;
+      if (!['glue', 'saw', 'windmill','spike_trap','piston'].includes(t.trapId)) return false;
       const x = t.position.x - b.position.x,
         z = t.position.z - b.position.z;
       const time = (x * v.x + z * v.z) / (s * s);
-      return time > 0.1 && time < 0.205 && Math.abs(x * v.z - z * v.x) / s < 0.94;
+      return time > 0.1 && time < ({chill:.14,normal:.205,hard:.265}[match.config.difficulty]) && Math.abs(x * v.z - z * v.x) / s < 0.94;
     });
   }
 
@@ -188,10 +199,13 @@ export class BotController implements IBotController {
           : course.id === 'islands' && origin.x < -2
             ? waypoints[4]
             : cup;
-      const power = puttPower(dist2D(origin, next) + 0.75);
+      const target = course.id === 'fork' && origin.x < 5
+        ? (origin.z < 0 ? waypoints[3] : origin.x < -5 && this.persona==='chaotic' ? waypoints[1] : waypoints[6])
+        : next;
+      const power = puttPower(dist2D(origin, target) + 0.75);
       this.thinking = {
         origin,
-        target: next,
+        target,
         powers: [power, Math.max(1, power * 0.8), Math.min(14, power * 1.14), 14],
         index: 0,
         best: { cost: Infinity, angle: 0, speed: power },

@@ -51,7 +51,7 @@ export class UIManager implements IUIManager {
         if (field.type === 'range') {
           const key = field.name as 'volumeMusic' | 'volumeEffects' | 'volumeMaster';
           this.settings[key] = field.valueAsNumber;
-        } else this.settings.config[field.name as 'hopEnabled' | 'fillWithBots'] = field.checked;
+        } else this.settings.config[field.name as 'hopEnabled'] = field.checked;
         this.changed(false);
       }
     });
@@ -122,6 +122,8 @@ export class UIManager implements IUIManager {
         if (!this.dialog && this.root.dataset.phase !== 'LOBBY') this.showBanner(this.settings.volumeMaster ? 'Звук включён' : 'Звук выключен', undefined, 1);
         break;
       case 'course': this.settings.config.courseId = value as CourseId; break;
+      case 'botCount': this.settings.config.botCount = Math.min(Number(value),4-Math.max(1,this.room?.players.length ?? 1)); break;
+      case 'difficulty': this.settings.config.difficulty = value as Settings['config']['difficulty']; break;
       case 'targetScore': this.settings.config.targetScore = Number(value); break;
       case 'quality': this.settings.quality = value as Quality; break;
       case 'pattern': case 'hatId': case 'color':

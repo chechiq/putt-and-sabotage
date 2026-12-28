@@ -1,3 +1,4 @@
+import { DEFAULT_OPTIONS } from '../src/constants';
 import { COURSES } from '../src/core/CourseDefinitions';
 import { trapMotion } from '../src/traps/motion';
 import { springVelocity, trapFrame } from '../src/traps/effects';
@@ -68,7 +69,7 @@ const profile = (id: string): PlayerProfile => ({ id, name: id, color: '#fff', p
 function start(n = 3, mode: GameMode = 'solo', seed = 1, targetScore = 500): GameStateMachine {
   const m = new GameStateMachine();
   m.startMatch(
-    { mode, courseId: 'meadow', targetScore, hopEnabled: true, fillWithBots: false, seed },
+    { mode, courseId: 'meadow', targetScore, hopEnabled: true, ...DEFAULT_OPTIONS, botCount:0, seed },
     ['a', 'b', 'c', 'd'].slice(0, n).map(profile),
     fakeCourse(),
   );

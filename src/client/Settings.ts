@@ -1,11 +1,11 @@
 import type { Settings, PlayerProfile, BotPersona } from '../types';
-import { HAT_IDS, COURSE_IDS, PLAYER_COLORS, RULES } from '../constants';
+import { DEFAULT_OPTIONS, HAT_IDS, COURSE_IDS, PLAYER_COLORS, RULES } from '../constants';
 
 export const STORAGE_KEY = 'putt.settings.v1';
 export function readSettings(): Settings {
   const defaults: Settings = {
     profile: { name: 'Игрок', color: PLAYER_COLORS[0], pattern: 'stripe', hatId: 'cap' },
-    config: { targetScore: 500, courseId: 'meadow', fillWithBots: true, hopEnabled: true },
+    config: { targetScore: 500, courseId: 'meadow', ...DEFAULT_OPTIONS, hopEnabled: true },
     net: { turnUrl: '', turnUser: '', turnPassword: '', peerHost: '', peerPath: '/', peerSecure: true, peerPort: 443 },
     volumeMaster: 0.72,
     volumeMusic: 0.4,
@@ -29,6 +29,12 @@ export function readSettings(): Settings {
       )
     ) {
       s.profile.name = s.profile.name.trim().slice(0, 16) || 'Игрок';
+      const legacy = s.config as Settings['config'] & {fillWithBots?:boolean};
+      s.config = {...defaults.config,...legacy};
+      if (!Number.isInteger(legacy.botCount) || legacy.botCount < 0 || legacy.botCount > 3)
+        s.config.botCount = legacy.fillWithBots === false ? 0 : 3;
+      if (!['chill','normal','hard'].includes(s.config.difficulty)) s.config.difficulty = 'normal';
+      delete (s.config as typeof legacy).fillWithBots;
       return s;
     }
   } catch {
@@ -45,13 +51,13 @@ export function persist(s: Settings) {
   }
 }
 
-export function fillBots(players: PlayerProfile[]) {
+export function fillBots(players: PlayerProfile[], count=3) {
   const personas: BotPersona[] = ['sniper', 'troll', 'chaotic'];
   const hats = ['viking', 'duck', 'propeller'] as const;
   const patterns = ['star', 'dots', 'solid'] as const;
   const names = ['Снайпер', 'Тролль', 'Хаотик'];
   const roster = [...players];
-  for (let i = 0; roster.length < RULES.maxPlayers; i++) {
+  for (let i = 0; i < count && roster.length < RULES.maxPlayers; i++) {
     const color = PLAYER_COLORS.find((c) => !roster.some((p) => p.color === c))!;
     roster.push({ id: 'bot' + i, bot: personas[i], name: names[i], hatId: hats[i], color, pattern: patterns[i] });
   }

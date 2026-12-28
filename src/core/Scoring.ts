@@ -24,7 +24,7 @@ export interface RoundScore {
 export function roundOutcome(entries: readonly RoundEntry[]): RoundOutcome {
   const finished = entries.filter((e) => e.finished).length;
   if (finished === 0) return 'impassable';
-  return finished === entries.length ? 'too_easy' : 'partial';
+  return entries.length > 1 && finished === entries.length ? 'too_easy' : 'partial';
 }
 
 export function scoreRound(entries: readonly RoundEntry[]): RoundScore {

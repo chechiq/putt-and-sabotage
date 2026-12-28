@@ -1,3 +1,4 @@
+import { DEFAULT_OPTIONS } from '../src/constants';
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NetworkManager } from '../src/net/NetworkManager';
@@ -48,7 +49,7 @@ function handlers():NetHandlers {
     onAction:vi.fn(),onGuestJoined:vi.fn(),onGuestLeft:vi.fn(),onHostPacket:vi.fn(),onSnapshot:vi.fn(),onError:vi.fn(),
   };
 }
-const config={mode:'online',targetScore:300,courseId:'bastion',seed:123,hopEnabled:true,fillWithBots:true} as const;
+const config={mode:'online',targetScore:300,courseId:'bastion',seed:123,hopEnabled:true,...DEFAULT_OPTIONS} as const;
 afterEach(()=>{
   vi.unstubAllGlobals();
   peers.clear();

@@ -317,7 +317,12 @@ export interface MatchConfig {
   courseId: CourseId;
   targetScore: number;
   hopEnabled: boolean;
-  fillWithBots: boolean;
+  botCount: number;
+  difficulty: 'chill' | 'normal' | 'hard';
+  turns: boolean;
+  doubleStart: boolean;
+  collisions: boolean;
+  turbo: boolean;
   seed: number;
 }
 
@@ -610,7 +615,7 @@ export interface INetworkManager {
 
 export interface Settings {
   profile: Omit<PlayerProfile, 'id' | 'bot'>;
-  config: Pick<MatchConfig, 'courseId' | 'targetScore' | 'hopEnabled' | 'fillWithBots'>;
+  config: Omit<MatchConfig, 'mode' | 'seed'>;
   quality: Quality;
   volumeMaster: number;
   volumeMusic: number;

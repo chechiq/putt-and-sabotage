@@ -1,5 +1,5 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
-import { NET, RULES } from '../constants';
+import { DEFAULT_OPTIONS, NET, RULES } from '../constants';
 import type {
   GuestPacket, HostPacket, INetworkManager, MatchConfig, NetError, NetHandlers, NetPacket, NetSettings,
   PlaceError, PlayerAction, PlayerProfile, Snapshot,
@@ -59,7 +59,7 @@ export class NetworkManager implements INetworkManager {
   private nextGhost = 0;
   private config: MatchConfig = {
     mode:'online',courseId:'meadow',targetScore:RULES.defaultTargetScore,
-    hopEnabled:true,fillWithBots:true,seed:0,
+    hopEnabled:true,...DEFAULT_OPTIONS,seed:0,
   };
   private players: PlayerProfile[] = [];
   private playing = false;

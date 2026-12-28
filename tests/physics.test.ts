@@ -490,6 +490,21 @@ describe('traps', () => {
     expect(ofType(run(world, 1), 'coin_taken')[0]).toMatchObject({ playerId: 'b' });
   });
 
+  it('despawning a scorer does not respawn the coin in the same round', async () => {
+    const world = await createWorld('meadow', [trap('gold_coin', -8, 1)]);
+    const { cup } = COURSES.meadow;
+    launch(world, at(-8.5, 1.5), vel(3, 0));
+    run(world, 1);
+    launch(world, at(cup.x - 0.6, cup.z), vel(2, 0));
+    expect(ofType(run(world, 1), 'goal')[0]).toMatchObject({ hasCoin: true });
+    world.removeBall('a');
+    launch(world, at(-8.5, 1.5), vel(3, 0), 'b');
+    expect(run(world, 1).some(e => e.type === 'coin_returned' || e.type === 'coin_taken')).toBe(false);
+    world.resetRound();
+    launch(world, at(-8.5, 1.5), vel(3, 0), 'b');
+    expect(ofType(run(world, 1), 'coin_taken')).toHaveLength(1);
+  });
+
   it('motion depends on roundTime only', () => {
     expect(trapMotion('saw', 1.3)).toEqual(trapMotion('saw', 1.3));
     expect(trapMotion('cannon', 2.2).telegraph).toBe(0);

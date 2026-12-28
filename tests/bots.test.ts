@@ -1,3 +1,4 @@
+import { DEFAULT_OPTIONS } from '../src/constants';
 import { expect, it } from 'vitest';
 import { BotController } from '../src/ai/BotController';
 import { GameEngine } from '../src/core/GameEngine';
@@ -22,7 +23,7 @@ async function simulate(courseId: CourseId, seed: number, targetScore: number, m
   const results: RoundOutcome[] = [];
   const actions = new Set<string>();
   try {
-    engine.startMatch({ mode: 'solo', seed, targetScore, courseId, hopEnabled: true, fillWithBots: true }, players);
+    engine.startMatch({ mode: 'solo', seed, targetScore, courseId, hopEnabled: true, ...DEFAULT_OPTIONS }, players);
     bots.forEach((b) => b.reset());
     engine.update(0);
     for (let i = 0; i < maxRounds * 2050 && engine.state.phase !== 'VICTORY' && engine.state.round <= maxRounds; i++) {
@@ -63,7 +64,7 @@ if (process.env.BALANCE)
     const count = Number(process.env.BALANCE);
     const start = Number(process.env.BALANCE_START ?? 0);
     for (let i = start; i < start+count; i++) {
-      const course = COURSE_IDS[i % 3];
+      const course = COURSE_IDS[i % COURSE_IDS.length];
       const game = await simulate(course, 100 + i, 500, 25);
       rounds.push(...game.results);
       if (game.won) wins++;

@@ -142,6 +142,7 @@ export class GameApp {
     const { net, settings } = this;
     this.course(settings.config.courseId);
     if (net.role === 'host') {
+      settings.config.botCount = Math.min(settings.config.botCount, 4-this.roster.length);
       this.roster[0] = this.profile;
       net.setLobby(this.config('online'), this.roster, false);
     }
@@ -195,8 +196,8 @@ export class GameApp {
   private start(online: boolean) {
     const cfg = this.config(online ? 'online' : 'solo');
     const humans = online ? this.roster : [this.profile];
-    const players = !online || cfg.fillWithBots ? fillBots(humans) : humans;
-    if (players.length < 2) return;
+    const players = fillBots(humans, cfg.botCount);
+    if (online && players.length < 2) return;
     if (online) this.net.setLobby(cfg, players, true);
     this.engine.startMatch(cfg, players);
     this.prepare();
@@ -292,8 +293,8 @@ export class GameApp {
     switch (p.type) {
       case 'lobby':
       case 'welcome': {
-        const { courseId, hopEnabled, targetScore, fillWithBots } = p.config;
-        this.settings.config = { courseId, hopEnabled, targetScore, fillWithBots };
+        const {mode: _mode, seed: _seed, ...options} = p.config;
+        this.settings.config = options;
         this.roster = p.players;
         this.lobby();
         break;

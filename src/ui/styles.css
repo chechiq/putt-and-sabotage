@@ -64,6 +64,10 @@
 #putt-ui .course.selected {background:#fff0a5;border-color:#192e51;box-shadow:0 .21em #142e50,0 0 0 .19em #ffcc32}
 #putt-ui .course i {position:absolute;top:-.6em;right:-.48em;border:2px solid var(--ink);padding:.18em;background:#ffda3a;border-radius:50%;display:grid}
 #putt-ui .course i svg {width:1.04em;height:1.04em;stroke-width:4}
+#putt-ui .bot-row {display:flex;align-items:center;gap:.7em;margin:0 0 1.25em}
+#putt-ui .bot-row .options {margin:0;gap:.26em;flex:1}
+#putt-ui .bot-row button {padding:.58em .47em;min-width:2.1em}
+#putt-ui .bot-row button:disabled:not(.selected) {opacity:.55}
 #putt-ui .actions {display:grid;gap:.95em;text-align:center}
 #putt-ui .network {gap:.6em}
 #putt-ui .network button {flex:1;padding:1em .2em 1.12em;font-size:.96em;gap:.25em}

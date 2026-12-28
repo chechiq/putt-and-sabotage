@@ -28,11 +28,11 @@ export function lobby(view: LobbyView, settings: Settings, icons: UIIcons) {
     : roomCode ? `
       ${button('copy', `Комната <b>${esc(roomCode)}</b>${icon('copy')}`, 'invite', 'Скопировать ссылку')}
       <div class="members">${players.map(p => `<span>${ball(icons, p)}<b>${esc(p.name)}</b></span>`).join('')}</div>
-      ${isHost ? button('start_online', icon('play') + (players.length < 2 && !config.fillWithBots ? 'Ждём игроков' : 'Начать матч'), 'large yellow', '', players.length < 2 && !config.fillWithBots)
+      ${isHost ? button('start_online', icon('play') + (players.length < 2 && !config.botCount ? 'Ждём игроков' : 'Начать матч'), 'large yellow', '', players.length < 2 && !config.botCount)
         : '<strong>Ждём старта матча</strong>'}
       ${button('leave', 'Покинуть комнату', 'quiet')}`
     : `
-      ${button('start_solo', `${icon('play')} Играть соло <span>(с ботами)</span>`, 'large yellow')}
+      ${button('start_solo', `${icon('play')} Играть соло <span>${config.botCount ? '· ботов ' + config.botCount : '· тренировка'}</span>`, 'large yellow')}
       <div class="row network">${button('create_room', icon('plus') + ' Создать комнату', 'cyan')}
       ${button('join', icon('join') + ' Войти по коду', 'blue')}</div>`;
   return `<div class="home">
@@ -48,6 +48,11 @@ export function lobby(view: LobbyView, settings: Settings, icons: UIIcons) {
           ${button('rules', `${icon('tune')} До ${config.targetScore} очков`, 'rules', 'Правила матча', locked)}
         </header>
         <div class="courses">${courses}</div>
+        <div class="bot-row">
+          <strong>Боты</strong>
+          <div class="options row">${[0,1,2,3].map(n=>button('botCount:'+n,String(n),config.botCount===n?'selected':'','',locked || n>4-Math.max(1,players.length))).join('')}</div>
+          <div class="options row">${['chill','normal','hard'].map((d,i)=>button('difficulty:'+d,['Чилл','Обычные','Потные'][i],d===config.difficulty?'selected':'','',locked)).join('')}</div>
+        </div>
         <div class="actions">${menu}</div>
       </section>
     </div>
@@ -88,8 +93,7 @@ export function modal(dialog: Dialog, settings: Settings, icons: UIIcons, netDis
       body = `<h3>Очков до победы</h3>
         ${options('targetScore', RULES.targetScores.map(String), String(config.targetScore), RULES.targetScores.map(String))}
         ${toggle('hopEnabled', config.hopEnabled, 'Прыжок мяча (Hop)')}
-        ${toggle('fillWithBots', config.fillWithBots, 'Добить ботами')}
-        <p>В онлайн-матче боты займут свободные места. В соло всегда играют три бота.</p>`;
+        <p>Количество и сложность ботов выбираются под карточками полей.</p>`;
       break;
     case 'settings':
       body = `<h3>Графика</h3>

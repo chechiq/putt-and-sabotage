@@ -1,5 +1,5 @@
 /** Grid occupancy, placement validation, automatic portal exit and bomb targets. */
-import { COURSE, RULES, TRAP_SPECS } from '../constants';
+import { TRAPS, COURSE, RULES, TRAP_SPECS } from '../constants';
 import type {
   Cell, CourseDefinition, PlaceError, Rect, Rng, RotStep, TrapId, TrapState, Vec2, Vec3,
 } from '../types';
@@ -58,6 +58,7 @@ export function placementError(
       }
     }
   }
+  if (trapId === 'blackhole' && dist2D(footprintCenter(trapId, cell, rot), course.tee) < TRAPS.blackhole.pullRadius) return 'tee';
   if (rects.some((r) => distanceToRect(course.tee, r) < RULES.noBuildTeeRadius)) return 'tee';
   if (rects.some((r) => distanceToRect(course.cup, r) < RULES.noBuildCupRadius)) return 'cup';
   if (rects.some((r) => course.noBuildZones.some((zone) => overlaps(r, zone)))) return 'no_build_zone';

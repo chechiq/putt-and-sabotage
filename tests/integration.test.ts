@@ -1,3 +1,4 @@
+import { DEFAULT_OPTIONS } from '../src/constants';
 import { describe, expect, it } from 'vitest';
 import { pullBack } from '../src/client/Controls';
 import { GameEngine } from '../src/core/GameEngine';
@@ -27,7 +28,7 @@ it('replicates simultaneous play and clears the guest and host worlds on rematch
     const roster = fillBots([{ id: 'p1', name: 'Игрок', color: '#ff5a4f', pattern: 'star', hatId: 'halo', bot: null }]);
     expect(roster.filter((p) => p.bot)).toHaveLength(3);
     host.startMatch(
-      { mode: 'online', courseId: 'bastion', targetScore: 300, seed: 55, hopEnabled: true, fillWithBots: true },
+      { mode: 'online', courseId: 'bastion', targetScore: 300, seed: 55, hopEnabled: true, ...DEFAULT_OPTIONS },
       roster,
     );
     host.update(0);

@@ -280,4 +280,8 @@ export const AUDIO = { maxVoices: 16, soundCooldown: 0.04, reverbTime: 0.45 } as
 
 export const BUILD_INPUT = { rotateClickMs: 200, rotateClickPx: 6 } as const;
 
+export const DEFAULT_OPTIONS = {
+  botCount: 3, difficulty: 'normal', turns: false, doubleStart: false, collisions: true, turbo: false,
+} as const;
+
 export const BOTS = { aimDirections: 24, aimPowers: 4 } as const;
