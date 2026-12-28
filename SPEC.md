@@ -9,10 +9,9 @@ Stack: Vite, TypeScript, Three.js (WebGL), Rapier3D compat (`await RAPIER.init()
 ## 1. Modes and lobby
 
 - **Соло:** 1 player vs 3 bots, one click to start.
-- **Хот-сит:** 2-4 players on one PC, see 3.6.
 - **Онлайн:** up to 4 players over PeerJS, 4-character code or `?room=XXXX`; bots fill empty slots if enabled.
 
-Lobby: `Играть соло`, `Хот-сит (1 ПК)`, `Создать комнату`, `Войти по коду`, copy invite link, 3 course cards, target score (300 / 500 / 800, default 500), toggles `Прыжок мяча (Hop)` (on by default) and `Добить ботами`, nickname, ball colour and pattern (4), hat (6). Settings: graphics Low / Medium / High, volumes, advanced network. Everything persists in `localStorage`.
+Lobby: `Играть соло`, `Создать комнату`, `Войти по коду`, copy invite link, 3 course cards, target score (300 / 500 / 800, default 500), toggles `Прыжок мяча (Hop)` (on by default) and `Добить ботами`, nickname, ball colour and pattern (4), hat (6). Settings: graphics Low / Medium / High, volumes, advanced network. Preferences persist in `localStorage` except the TURN password.
 
 ---
 
@@ -49,7 +48,7 @@ Director:
 - After 2 `СЛИШКОМ ЛЕГКО!` in a row: higher weights for saw, cannon, black hole, windmill, fan, glue, and always 1 `Золотая монета`.
 
 ### 3.2 `BUILD_PHASE` (18 s or until everyone has placed)
-- Angled overview camera: RMB drag orbits, WASD pans, wheel zooms.
+- Angled overview camera: RMB drag, Q/E or A/D orbit, WASD pans, wheel zooms.
 - 1.0 m grid at the height from `getSurfaceHeightAt`, soft fade around the cursor.
 - Green or red ghost plus live coloured ghosts of the others.
 - `R` or a short RMB click (under 200 ms and 6 px) rotates. LMB places.
@@ -65,10 +64,10 @@ Director:
 - Everyone starts at the tee. Balls ignore each other for the first 1.5 s or 0.8 m, and collisions switch on only when the balls do not overlap; otherwise they shoot apart.
 - After the first goal: `timeLeft = min(timeLeft, 15)`, the `ПОТОРОПИСЬ!` banner, the percussion pulse.
 - 8-stroke limit.
-- LMB drag anywhere on the canvas is a slingshot relative to camera yaw: power ring, percentage, dotted line with 2 wall bounces. Cancel: RMB, `Esc` or returning within 18 px.
+- LMB drag anywhere on the canvas is a slingshot using the world-space difference between the two cursor rays projected onto the horizontal plane at ball height: power ring, percentage, dotted line with 2 wall bounces. Cancel: RMB, `Esc` or returning within 18 px.
 - **A shot is allowed** when the ball is asleep, or its speed has stayed below 0.35 m/s for 0.3 s, or 6 s have passed since the last stroke. Otherwise a fan or a black hole can hold a ball in motion and the player never gets to shoot.
-- **Hop** (`F` or Space while the ball moves and is grounded): `vy = +5.2 m/s`, once per stroke, a ring indicator on the ball and in the HUD. This gives 0.82 m of height and 0.63 s of air.
-- Course walls are 0.35 m high, so a hop clears them on purpose.
+- **Hop** (`F` or Space while the ball moves and is grounded): `vy = +3.5 m/s`, once per stroke, a ring indicator on the ball and in the HUD. This gives about 0.37 m of height before damping.
+- Outer rails are at least 0.55 m high. A hop clears glue and a low saw on level ground.
 - Camera: RMB drag orbits, wheel zooms, `Tab` is the overhead view, `R` respawns (+1 stroke), `1-4` are taunts (`ХА-ХА!`, `ПОДЛО!`, `ОЙ!`, `СЮДА!`) with a 2.5 s cooldown. `preventDefault` for `Tab` and Space.
 - Finished players spectate, `Q` / `E` switch.
 
@@ -105,12 +104,6 @@ Director:
 - **`СУПЕРФИНАЛ!` only when the top totals are equal:** 60 s on the same course between those tied. The first ball in the cup wins. If nobody makes it, the ball closest to the cup wins.
 - Podium: orbit around the course, confetti, 1st / 2nd / 3rd in their hats, awards `Снайпер матча`, `Главный саботажник`, `Мастер тарана`, `Счастливчик`, buttons `Реванш (чистая трасса)` and `В лобби`.
 
-### 3.6 Hot-seat
-- Picking and placing go in turn, starting with whoever is last on points.
-- Play goes **stroke by stroke**, 20 s to aim, banner `Ход игрока: ...`. All balls stay on the course, so ramming works. Traps keep moving during aiming.
-- There is no round timer. After the first goal everyone else has at most 3 strokes left.
-- `Первый` goes to whoever finished on the earliest turn.
-
 ---
 
 ## 4. The 13 objects (`TRAP_SPECS`)
@@ -137,7 +130,7 @@ Director:
 - Ball: radius 0.18, CCD on, `linearDamping 0.48`, `angularDamping 0.65`, friction 0.42.
 - **Rolling resistance:** a constant 0.9 m/s² deceleration while grounded (applied to linear and angular velocity). With damping alone a 10 m/s shot takes about 7 s to stop, so a round is mostly waiting; with it, about 3 s.
 - Maximum shot speed 14 m/s (about 14 m on flat ground), minimum 0.8. These are starting values, tuned at Gate 1.
-- **Restitution:** Rapier has no per-pair values. Ball `0.85` with the default `Average` rule; all static colliders have their own value with the `Min` rule. Result: ball-ball 0.85, ball-wall 0.52, ball-cup-floor 0.08. Ice friction also uses `Min`, otherwise it averages to 0.215 and is not slippery.
+- **Restitution:** Rapier has no per-pair values. Ball `0.52` with the default `Average` rule; all static colliders have their own value with the `Min` rule. Result: ball-ball 0.52, ball-wall 0.52, ball-cup-floor 0.08. Ice friction also uses `Min`, otherwise it averages to 0.215 and is not slippery.
 - Sleep: slower than 0.16 m/s for 0.25 s while grounded, not on a slope or ice, not inside a fan or black hole.
 
 **The course surface is one trimesh per level with the `TriMeshFlags.FIX_INTERNAL_EDGES` flag,** including the slopes and an octagonal hole for the cup. Do not assemble the surface from adjacent boxes: on their seams the ball jumps by 0.15 m at 6 m/s and by 0.65 m at 12 m/s. A trimesh without the flag jumps too.
@@ -158,7 +151,7 @@ Kinematics only through `setNextKinematicTranslation` / `setNextKinematicRotatio
 
 ## 6. Courses
 
-Each is a floating island with a stone underbelly, scenery outside the playing area, a waypoint graph for bots, and all sizes multiples of 1 m.
+Each starts with two or three permanent obstacles. Each is a floating island with a stone underbelly, scenery outside the playing area, a waypoint graph for bots, and all sizes multiples of 1 m.
 
 1. **`Солнечная поляна`, 24 x 12.** Gentle bend, a bottleneck in the middle, one open edge.
 2. **`Два острова`, 26 x 12.** Two 11 x 12 islands, a 4 m gap, a bridge 3 m wide (3 cells) without railings.

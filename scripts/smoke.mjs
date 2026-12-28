@@ -33,6 +33,15 @@ const snap = async (name) => {
 const phase = async (name) =>
   page.locator('#putt-ui[data-phase="' + name + '"]').waitFor({ state: 'attached', timeout: 45000 });
 try {
+  await page.addInitScript(() => {
+    const Context = window.AudioContext;
+    window.AudioContext = class extends Context {
+      constructor(...args) {
+        super(...args);
+        window.testAudio = this;
+      }
+    };
+  });
   await page.goto(url);
   await phase('LOBBY');
   await page.evaluate(() => document.fonts.ready);
@@ -41,6 +50,8 @@ try {
   await page.locator('[data-action=start_solo]').click();
   await phase('PARTY_BOX');
   await snap('party');
+  assert.equal(await page.evaluate(() => window.testAudio?.state), 'running');
+  assert(await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.endsWith('.wasm'))));
   const cards = page.locator('.card:enabled');
   const card = cards.filter({ hasNotText: /Порталы|Бомба/ }).first();
   await card.click();
@@ -60,8 +71,11 @@ try {
     if (await page.locator('.selection small:not(.invalid)').count()) {
       await snap('build');
       await page.mouse.click(x, y);
-      placed = true;
-      break;
+      await page.waitForTimeout(100);
+      if ((await page.locator('.selection img').count()) === 0) {
+        placed = true;
+        break;
+      }
     }
   }
   assert(placed);
@@ -86,6 +100,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.strokes')?.textContent.includes('1/8'));
   await page.keyboard.press('Space');
   await snap('shot');
+  assert.match(await page.locator('.strokes').innerText(), /потрачен/);
   await page.keyboard.down('KeyQ');
   await page.waitForTimeout(550);
   await page.keyboard.up('KeyQ');
