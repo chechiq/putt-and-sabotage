@@ -8,7 +8,7 @@ import type {
 } from '../types';
 import {
   blackHoleDistance, blackHolePull, boostVelocity, bumperVelocity, fromTrapSpace, inFanStream, inFlatZone, portalPartner, sawGap,
-  touchesCoin, touchesPortal, type TrapFrame,
+  inSawReach, touchesCoin, touchesPortal, type TrapFrame,
 } from '../traps/effects';
 import { cannonShotCount, trapMotion } from '../traps/motion';
 import { bouncePuck, PuckPool } from '../traps/pucks';
@@ -31,9 +31,7 @@ const FLAT_NORMAL_Y = 0.9985;
 /** A ball this slow for this long is stuck, even on ice, a slope or in front of a fan: let it rest. */
 const STUCK_SPEED = 0.05;
 const STUCK_TIME = 1;
-const NEAR_MISS_MIN_SPEED = 0.5;
-
-type NearMissCause = 'saw' | 'puck' | 'blackhole' | 'edge';
+type NearMissCause = Extract<PhysicsEvent, { type: 'near_miss' }>['cause'];
 
 type ColliderInfo =
   | { kind: 'ground' }
@@ -44,6 +42,7 @@ type ColliderInfo =
 
 interface Ball {
   id: PlayerId;
+  teleportSeq: number;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
   mode: BallMode;
@@ -253,17 +252,18 @@ export class PhysicsWorld implements IPhysicsWorld {
     collider.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
     const identity: Quat = { x: 0, y: 0, z: 0, w: 1 };
     const ball: Ball = {
-      id: playerId, body, collider, mode: 'active',
+      id: playerId, teleportSeq: 0, body, collider, mode: 'active',
       p: copy(spawn), v: zero(), w: zero(), q: identity, prevP: copy(spawn), prevQ: identity, before: zero(),
       grounded: false, normal: { x: 0, y: 1, z: 0 }, overlay: null, pushed: false,
       asleep: false, sleepTimer: 0, stuckTimer: 0, slowTimer: 0, sinceStroke: 0, hopAvailable: true,
-      ghost: true, ghostTimer: TIMERS.spawnGhostTime, spawn: copy(spawn), safe: copy(spawn),
+      ghost: true, ghostTimer: TIMERS.spawnGhostTime, spawn: copy(spawn), safe: { ...tee, y: tee.y + R },
       respawnTimer: 0, portalTimer: 0, airTime: 0, fallSpeed: 0, impact: null,
       touched: new Map(), nearPending: new Map(), nearDone: new Set(),
     };
     this.balls.set(playerId, ball);
     this.infos.set(collider.handle, { kind: 'ball', ball });
     this.placeBall(ball, spawn, TIMERS.spawnGhostTime);
+    this.rememberSafePosition(ball);
   }
 
   removeBall(playerId: PlayerId): void {
@@ -435,6 +435,8 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.v = copy(ball.body.linvel());
     ball.w = copy(ball.body.angvel());
     ball.q = copyQuat(ball.body.rotation());
+    this.limitBallImpulse(ball, world);
+    if (ball.asleep && lengthOf(ball.v) >= BALL.sleepSpeed) ball.asleep = false;
     const wasGrounded = ball.grounded;
     const hit = world.castRayAndGetNormal(
       new RAPIER.Ray(ball.p, { x: 0, y: -1, z: 0 }), R / 0.9 + BALL.groundProbe, true,
@@ -455,6 +457,25 @@ export class PhysicsWorld implements IPhysicsWorld {
       ball.fallSpeed = 0;
     }
     if (ball.impact) this.settleImpact(ball, ball.impact);
+  }
+
+  /** Limit the solver's actual impulse, including the frame after a CCD contact starts. */
+  private limitBallImpulse(ball: Ball, world: RAPIER.World): void {
+    if (ball.ghost) return;
+    const { before, v } = ball;
+    const delta = Math.hypot(v.x - before.x, v.y - before.y, v.z - before.z);
+    const maxY = Math.max(before.y, BALL.maxContactLift);
+    if (delta <= BALL.maxContactDelta && v.y <= maxY) return;
+    let bumped = false;
+    world.contactPairsWith(ball.collider, other => {
+      if (this.infos.get(other.handle)?.kind === 'ball') bumped = true;
+    });
+    if (!bumped) return;
+    ball.v = lerp(before, v, Math.min(1, BALL.maxContactDelta / delta));
+    ball.v.y = Math.min(maxY, ball.v.y);
+    this.matchSpin(ball);
+    ball.body.setLinvel(ball.v, true);
+    ball.body.setAngvel(ball.w, true);
   }
 
   /**
@@ -565,6 +586,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     const { puckRadius, puckHeight, knockSpeed } = TRAPS.cannon;
     for (const puck of this.pucks.active()) {
       for (const ball of this.balls.values()) {
+        if (!puck.alive) break;
         if (ball.mode !== 'active' || Math.abs(ball.p.y - puck.position.y) > R + puckHeight / 2) continue;
         const dx = ball.p.x - puck.position.x;
         const dz = ball.p.z - puck.position.z;
@@ -663,10 +685,6 @@ export class PhysicsWorld implements IPhysicsWorld {
       const glue = terrain.overlayTrapAt(ball.p);
       if (glue?.state.trapId === 'glue') this.touch(ball, glue, TOUCH_REFRESH);
     }
-    if (ball.grounded && Math.hypot(ball.v.x, ball.v.z) > NEAR_MISS.edgeMinSpeed
-      && terrain.distanceToOpenEdge(ball.p.x, ball.p.z) < NEAR_MISS.edgeGap) {
-      this.noteNearMiss(ball, 'edge', 'edge');
-    }
     this.updateNearMisses(ball, terrain);
   }
 
@@ -676,6 +694,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     const from = copy(ball.p);
     const speed = Math.max(TRAPS.portal.minExitSpeed, Math.hypot(ball.v.x, ball.v.z));
     ball.p = portalExit(terrain, exit);
+    ball.teleportSeq++;
     // No interpolation across the jump.
     ball.prevP = copy(ball.p);
     ball.v = { x: exit.forward.x * speed, y: 0, z: exit.forward.z * speed };
@@ -716,7 +735,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   // -------------------------------------------------------------- near misses
 
   private noteNearMiss(ball: Ball, key: string, cause: NearMissCause): void {
-    if (ball.nearDone.has(key) || lengthOf(ball.v) < NEAR_MISS_MIN_SPEED) return;
+    if (ball.nearDone.has(key) || lengthOf(ball.v) <= NEAR_MISS.minSpeed) return;
     ball.nearDone.add(key);
     ball.nearPending.set(key, { cause, position: copy(ball.p), timer: NEAR_MISS.surviveTime });
   }
@@ -770,6 +789,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.respawnTimer -= PHYSICS.step;
     if (ball.respawnTimer > 1e-9) return;
     this.placeBall(ball, this.findFreePoint(ball), 0);
+    ball.teleportSeq++;
     ball.portalTimer = 0;
     this.events.push({ type: 'ball_respawned', time: this.time, playerId: ball.id, position: copy(ball.p) });
   }
@@ -793,10 +813,28 @@ export class PhysicsWorld implements IPhysicsWorld {
     return copy(ball.safe);
   }
 
-  private isFree(ball: Ball, p: Vec3, terrain: Terrain): boolean {
+  private rememberSafePosition(ball: Ball): void {
+    if (!ball.grounded || Math.abs(ball.v.y) >= 0.1 || lengthOf(ball.v) >= 0.08) return;
+    const { terrain } = this.loaded();
+    if (this.safeDeck(ball.p, terrain)) ball.safe = copy(ball.p);
+  }
+
+  private safeDeck(p: Vec3, terrain: Terrain): boolean {
+    const height = terrain.course.getSurfaceHeightAt(p.x, p.z);
+    if (height === null || Math.abs(p.y - R - height) > BALL.groundProbe) return false;
+    if (terrain.distanceToOpenEdge(p.x, p.z) <= BALL.safeEdgeGap) return false;
     const { cup } = terrain.course;
     if (Math.hypot(p.x - cup.x, p.z - cup.z) < CUP.radius + R) return false;
     if ((terrain.groundHeight(p.x, p.z) ?? 0) > p.y - R + 0.01) return false;
+    for (const trap of terrain.traps) {
+      if (trap.state.trapId === 'saw' && inSawReach(trap, p)) return false;
+      if (trap.state.trapId === 'blackhole' && blackHoleDistance(trap, p) < TRAPS.blackhole.pullRadius) return false;
+    }
+    return true;
+  }
+
+  private isFree(ball: Ball, p: Vec3, terrain: Terrain): boolean {
+    if (!this.safeDeck(p, terrain)) return false;
     for (const other of this.balls.values()) {
       if (other === ball || other.mode !== 'active') continue;
       if (Math.hypot(other.p.x - p.x, other.p.y - p.y, other.p.z - p.z) < 2 * R + 0.02) return false;
@@ -837,7 +875,8 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.asleep = true;
     ball.v = zero();
     ball.w = zero();
-    this.events.push({ type: 'ball_stopped', time: this.time, playerId: ball.id, position: copy(ball.p) });
+    this.rememberSafePosition(ball);
+    this.events.push({ type: 'ball_stopped', time: this.time, playerId: ball.id, position: copy(ball.p), lastSafePosition: copy(ball.safe) });
   }
 
   // -------------------------------------------------------------- player input
@@ -853,8 +892,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     const ball = this.balls.get(playerId);
     const length = Math.hypot(dir.x, dir.z);
     if (!ball || !this.canShoot(playerId) || !(length > 1e-6) || !Number.isFinite(length + speed)) return false;
-    // A forced shot of a ball still in motion is not a resting point.
-    if (ball.asleep || ball.slowTimer >= SHOT.slowTime - 1e-9) ball.safe = copy(ball.p);
+    this.rememberSafePosition(ball);
     const power = clamp(speed, SHOT.minSpeed, this.tuning.maxShotSpeed);
     const n = ball.grounded ? ball.normal : { x: 0, y: 1, z: 0 };
     const dot = (dir.x * n.x + dir.z * n.z) / length;
@@ -869,7 +907,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.sinceStroke = 0;
     ball.hopAvailable = true;
     ball.nearDone.clear();
-    this.events.push({ type: 'stroke', time: this.time, playerId, speed: power, position: copy(ball.p) });
+    this.events.push({ type: 'stroke', time: this.time, playerId, speed: power, position: copy(ball.p), lastSafePosition: copy(ball.safe) });
     return true;
   }
 
@@ -908,6 +946,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     const base = onSurface ? this.course?.getBaseSurfaceAt(ball.p.x, ball.p.z) ?? null : null;
     return {
       playerId: ball.id,
+      teleportSeq: ball.teleportSeq,
       position: lerp(ball.prevP, ball.p, this.alpha),
       velocity: copy(ball.v),
       rotation: nlerp(ball.prevQ, ball.q, this.alpha),
@@ -952,6 +991,7 @@ export class PhysicsWorld implements IPhysicsWorld {
       ball.body.setEnabled(true);
     }
     ball.p = copy(state.position);
+    if (state.teleportSeq !== undefined) ball.teleportSeq = state.teleportSeq;
     ball.prevP = copy(state.position);
     ball.v = copy(state.velocity);
     ball.impact = null;

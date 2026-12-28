@@ -24,7 +24,9 @@ export function validAction(a: PlayerAction | null, id: string): a is PlayerActi
     case 'place':
       return !!a.cell && [a.cell.cx,a.cell.cz].every(c => Number.isInteger(c) && Math.abs(c) < 64)
         && Number.isInteger(a.rot) && a.rot>=0 && a.rot<8
-        && (a.type==='place' || (TRAP_IDS.includes(a.trapId) && a.rot%TRAP_SPECS[a.trapId].rotationStep===0));
+        && !!a.trapId && TRAP_IDS.includes(a.trapId) && a.rot%TRAP_SPECS[a.trapId].rotationStep===0
+        && (a.type==='ghost' || (Number.isFinite(a.y) &&
+          (a.trapId!=='portal' || a.portalRole==='blue' || a.portalRole==='orange')));
     case 'pick': return typeof a.cardUid==='string' && a.cardUid.length<80;
     case 'detonate': return typeof a.trapUid==='string' && a.trapUid.length<80;
     case 'taunt': return [1,2,3,4].includes(a.tauntId);
@@ -38,13 +40,15 @@ type Tuple = BallSnapshot['p'];
 function lerp(a: Tuple,b: Tuple,t: number): Tuple {
   return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 }
-function sample<T extends BallSnapshot | PuckSnapshot>(a: T[],b: T[],t: number): T[] {
+function sample<T extends BallSnapshot | PuckSnapshot>(a: T[],b: T[],t: number,dt: number): T[] {
   return a.map(x => {
     const y = b.find(q=>q.id===x.id);
-    // Keep discontinuities (teleports, deaths and respawns) discrete.
-    if (!y || ('m' in x && 'm' in y && x.m!==y.m) ||
+    if (!y || ('m' in x && 'm' in y && (x.m!==y.m || x.teleportSeq!==y.teleportSeq)) ||
       Math.hypot(x.p[0]-y.p[0],x.p[1]-y.p[1],x.p[2]-y.p[2])>2.2) return x;
-    return {...x,p:lerp(x.p,y.p,t),v:lerp(x.v,y.v,t)};
+    const u = 1-t;
+    const p = x.p.map((p,i) => (1+2*t)*u*u*p + (1+2*u)*t*t*y.p[i]
+      + dt*t*u*(u*x.v[i]-t*y.v[i])) as Tuple;
+    return {...x,p,v:lerp(x.v,y.v,t)};
   });
 }
 function tuple(v: Tuple): boolean {
@@ -65,6 +69,12 @@ export class SnapshotBuffer {
     const prev = this.frames.at(-1);
     if (prev && frame.roundTime < prev.frame.roundTime) this.frames.length = 0;
     this.latest=frame.seq;
+    // Invalidate only the warped ball in buffered frames. Other players keep their interpolation.
+    for (const b of frame.balls) {
+      if (prev?.frame.balls.find(old=>old.id===b.id)?.teleportSeq === b.teleportSeq) continue;
+      for (const older of this.frames) older.frame = {...older.frame,
+        balls:older.frame.balls.map(old=>old.id===b.id ? b : old)};
+    }
     this.frames.push({at,frame});
     if (this.frames.length>12) this.frames.shift();
     return true;
@@ -79,6 +89,6 @@ export class SnapshotBuffer {
     const t = (target-prev.at)/(next.at-prev.at);
     const a=prev.frame,b=next.frame;
     return { type:'snapshot',seq:a.seq,roundTime:a.roundTime+(b.roundTime-a.roundTime)*t,
-      balls:sample(a.balls,b.balls,t), pucks:sample(a.pucks,b.pucks,t) };
+      balls:sample(a.balls,b.balls,t,Math.min(.1,b.roundTime-a.roundTime)), pucks:sample(a.pucks,b.pucks,t,Math.min(.1,b.roundTime-a.roundTime)) };
   }
 }

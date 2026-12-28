@@ -2,7 +2,7 @@ import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
 import { NET, RULES } from '../constants';
 import type {
   GuestPacket, HostPacket, INetworkManager, MatchConfig, NetError, NetHandlers, NetPacket, NetSettings,
-  PlayerAction, PlayerProfile, Snapshot,
+  PlaceError, PlayerAction, PlayerProfile, Snapshot,
 } from '../types';
 import { cleanProfile, SnapshotBuffer, validAction } from './Protocol';
 
@@ -224,8 +224,12 @@ export class NetworkManager implements INetworkManager {
         const profile=cleanProfile(packet.profile,link.id);
         if (profile) this.handlers?.onGuestJoined(profile);
       }
-      if (this.playing && packet.type==='action' && validAction(packet.action,link.id))
-        this.handlers?.onAction(packet.action);
+      if (packet.type==='action') {
+        const action = packet.action;
+        if (this.playing && validAction(packet.action,link.id)) this.handlers?.onAction(packet.action);
+        else if (action?.type === 'place' || action?.type === 'detonate')
+          this.rejectPlacement(link.id, this.playing ? 'bad_target' : 'wrong_phase');
+      }
     });
   }
 
@@ -258,6 +262,9 @@ export class NetworkManager implements INetworkManager {
     }
   }
 
+  rejectPlacement(id: string, reason: PlaceError): void {
+    for (const link of this.links.values()) if (link.id === id) send(link.control, {type:'PLACE_REJECTED',reason});
+  }
   broadcast(packet: HostPacket): void {
     for (const link of this.links.values()) if (link.id) send(link.control,packet);
   }

@@ -16,6 +16,7 @@ export function snapshot(frame: RenderFrame, seq: number): Snapshot {
     roundTime: frame.roundTime,
     balls: frame.balls.map((b) => ({
       id: b.playerId,
+      teleportSeq: b.teleportSeq,
       p: tuple(b.position),
       v: tuple(b.velocity),
       m: b.mode,
@@ -48,6 +49,10 @@ export class Prediction {
         physics.removeBall(b.id);
         continue;
       }
+      if (current.teleportSeq !== b.teleportSeq) {
+        physics.setBallState(b.id, {position:vec(b.p), velocity:vec(b.v), teleportSeq:b.teleportSeq});
+        continue;
+      }
       if (b.id === id && performance.now() < this.holdUntil) continue;
       const pos = current.position;
       const d = Math.hypot(pos.x - b.p[0], pos.y - b.p[1], pos.z - b.p[2]);
@@ -59,7 +64,7 @@ export class Prediction {
     for (const b of s.balls)
       if (b.m === 'active' && !physics.getBall(b.id)) {
         physics.addBall(b.id, vec(b.p));
-        physics.setBallState(b.id, { position: vec(b.p), velocity: vec(b.v) });
+        physics.setBallState(b.id, { position: vec(b.p), velocity: vec(b.v), teleportSeq:b.teleportSeq });
       }
   }
   apply(frame: RenderFrame, s: Snapshot | null) {
@@ -68,7 +73,7 @@ export class Prediction {
       const remote = s.balls.find((b) => b.id === ball.playerId);
       if (!remote) continue;
       ball.hasCoin = remote.c;
-      if (ball.playerId === frame.localPlayerId) continue;
+      if (ball.playerId === frame.localPlayerId && performance.now() < this.holdUntil && ball.teleportSeq === remote.teleportSeq) continue;
       ball.position = vec(remote.p);
       ball.velocity = vec(remote.v);
       ball.mode = remote.m;

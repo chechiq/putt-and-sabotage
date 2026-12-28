@@ -25,6 +25,7 @@ interface Placed {
   restore?: () => void;
 }
 interface Ghost {
+  trapId: GhostView["trapId"];
   key: string;
   model: TrapModel;
   tint: T.MeshBasicMaterial;
@@ -241,7 +242,7 @@ export class SceneManager implements ISceneManager {
         const base = new T.Mesh(new T.PlaneGeometry(.96,.96),
           new T.MeshBasicMaterial({transparent:true,opacity:.38,depthWrite:false,toneMapped:false}));
         base.rotation.x = -Math.PI/2;
-        g = {key:v.trapId+v.portalRole, model, tint, restore, base};
+        g = {trapId:v.trapId,key:v.trapId+v.portalRole, model, tint, restore, base};
         this.scene.add(base,model.root);
         this.ghosts.set(v.playerId,g);
       }
@@ -249,6 +250,7 @@ export class SceneManager implements ISceneManager {
       const size = rotatedFootprint(v.trapId,v.rot);
       const color = v.valid===null?v.color:v.valid?'#3eff7e':'#ff2a42';
       g.tint.color.set(color);
+      g.base.visible = v.valid !== null;
       g.base.material.color.set(color);
       g.base.position.copy(pos);
       g.base.position.y += .045;
@@ -495,6 +497,7 @@ export class SceneManager implements ISceneManager {
     this.island?.update(t);
     this.overlay?.update(t);
     this.moveBalls(frame);
+    for (const g of this.ghosts.values()) g.model.update(trapMotion(g.trapId,frame.roundTime),frame.roundTime);
     for (const [uid,{model,state}] of this.placed) {
       model.update(motion(uid)??trapMotion(state.trapId,frame.roundTime),frame.roundTime);
       if (t<this.nextAmbient) continue;

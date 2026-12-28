@@ -28,6 +28,10 @@ export const BALL = {
   sleepTime: 0.25,
   /** A probe this far below the ball still counts as grounded. */
   groundProbe: 0.05,
+  safeEdgeGap: 0.35,
+  /** Maximum velocity transfer per impact for equal-mass balls. */
+  maxContactDelta: 11,
+  maxContactLift: 3.5,
 } as const;
 
 export const SHOT = {
@@ -111,17 +115,17 @@ export const SCORES = {
 } as const;
 
 export const NEAR_MISS = {
+  cooldown: 4,
   maxPerRound: 2,
   surviveTime: 0.6,
   hazardGap: 0.25,
   blackHoleMin: 0.45,
   blackHoleMax: 0.85,
-  edgeGap: 0.25,
-  edgeMinSpeed: 2.5,
+  minSpeed: 2.5,
 } as const;
 
 export const PARTY_BOX = {
-  minCards: 5,
+  minCards: 6,
   maxCards: 6,
   /** Rounds 1..n favour the friendly set. */
   easyRounds: 2,
@@ -238,9 +242,9 @@ export const NET = {
   peerPrefix: 'puttsabotage-',
   codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   codeLength: 4,
-  snapshotHz: 25,
+  snapshotHz: 30,
   ghostHz: 10,
-  interpolationDelay: 0.07,
+  interpolationDelay: 0.06,
   connectTimeout: 12,
   stunUrls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'],
 } as const;

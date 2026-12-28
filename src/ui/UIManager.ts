@@ -38,6 +38,7 @@ export class UIManager implements IUIManager {
       e.stopPropagation();
       if (!(e.target instanceof Element)) return;
       const button = e.target.closest<HTMLButtonElement>('button[data-action]');
+      if (button?.classList.contains('card')) e.preventDefault();
       if (button && !button.disabled) this.action(button.dataset.action!);
       else if (e.target.classList.contains('veil')) this.open();
     });

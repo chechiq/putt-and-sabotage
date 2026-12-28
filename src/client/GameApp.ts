@@ -7,6 +7,7 @@ import { PHYSICS, PLAYER_COLORS } from '../constants';
 import { NetworkManager } from '../net/NetworkManager';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { SceneManager } from '../render/SceneManager';
+import { labels } from '../ui/hud';
 import { UIManager } from '../ui/UIManager';
 import { Controls, portalRole } from './Controls';
 import { fillBots, persist, readSettings } from './Settings';
@@ -315,6 +316,10 @@ export class GameApp {
       case 'taunt':
         this.taunt(p.playerId, p.tauntId);
         break;
+      case 'PLACE_REJECTED':
+        this.ui.showError(labels[p.reason]);
+        this.sound.play('ui_error');
+        break;
       case 'bye':
         this.leave();
         break;
@@ -349,7 +354,12 @@ export class GameApp {
       return;
     }
     const result = engine.act(a);
-    if (!result.ok && a.playerId === this.id) this.sound.play('ui_error');
+    if (!result.ok) {
+      if (a.playerId === this.id) {
+        this.sound.play('ui_error');
+        if (result.error) this.ui.showError(labels[result.error]);
+      } else if (net.role === 'host' && result.error) net.rejectPlacement(a.playerId, result.error);
+    }
   }
   private sync() {
     this.nextSync = performance.now() + 240;

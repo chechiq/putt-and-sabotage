@@ -3,7 +3,7 @@ import type { GameEngine } from '../core/GameEngine';
 import type { GhostView, PlayerAction, PlaceError, RotStep, TauntId, Vec3 } from '../types';
 import { BUILD_INPUT, SHOT, TRAPS } from '../constants';
 import { cellFromPoint, clamp, nextRotation } from '../core/shared';
-import { bombTargets } from '../core/BuildGrid';
+import { bombTargets, trapPosition } from '../core/BuildGrid';
 
 type Pointer = { x: number; y: number };
 const xy = (e: PointerEvent): Pointer => ({ x: e.clientX, y: e.clientY });
@@ -33,6 +33,8 @@ export class Controls {
   private overhead = false;
   private nextGhost = 0;
   private hover: GhostView | null = null;
+  private buildInputUnlockTime = Infinity;
+  private buildPointer: number | null = null;
   private lastPhase = '';
   spectatingId: string | null = null;
   aimPower01: number | null = null;
@@ -60,7 +62,9 @@ export class Controls {
           this.orbitStart = { ...this.cursor, time: performance.now(), moved: false };
         } else if (e.button === 0 && !this.orbitStart) {
           if (phase === 'BUILD_PHASE') {
-            this.build(true);
+            if (this.lastPhase !== phase || performance.now() < this.buildInputUnlockTime || !e.isPrimary) return;
+            this.buildPointer = e.pointerId;
+            canvas.setPointerCapture(e.pointerId);
             return;
           }
           if (engine.canShoot(this.local())) this.drag = this.cursor;
@@ -86,6 +90,12 @@ export class Controls {
       'pointerup',
       (e) => {
         this.cursor = xy(e);
+        if (this.buildPointer === e.pointerId && e.button === 0) {
+          this.buildPointer = null;
+          if (engine.state.phase === 'BUILD_PHASE' && document.elementFromPoint(e.clientX, e.clientY) === canvas)
+            this.build(true);
+          return;
+        }
         if (this.drag && e.button === 0) {
           const shot = this.shot();
           this.cancelShot();
@@ -151,6 +161,7 @@ export class Controls {
     this.cancelShot();
     this.orbitStart = null;
     this.held.clear();
+    this.buildPointer = null;
   }
   private shot() {
     const origin = this.engine.physics.getBall(this.local())?.position;
@@ -211,7 +222,10 @@ export class Controls {
       valid: result.ok,
       portalRole: portalRole(m.traps, playerId, trapId),
     };
-    if (click && result.ok) this.action({ type: 'place', playerId, cell, rot });
+    if (click && result.ok) this.action({
+      type: 'place', playerId, cell, rot, trapId, portalRole: this.hover.portalRole,
+      y: trapPosition(engine.physics.course!, trapId, cell, rot).y,
+    });
     else if (performance.now() > this.nextGhost) {
       this.nextGhost = performance.now() + 100;
       this.action({ type: 'ghost', playerId, trapId, cell, rot });
@@ -229,6 +243,7 @@ export class Controls {
       scene = this.scene;
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
+      this.buildInputUnlockTime = phase === 'BUILD_PHASE' ? performance.now() + 400 : Infinity;
       this.cancel();
       this.spectatingId = null;
       this.rot = 0;
@@ -257,7 +272,7 @@ export class Controls {
         this.overhead ? 'overhead' : this.spectatingId ? 'spectator' : phase === 'TIEBREAKER' ? 'tiebreaker' : 'play',
         id,
       );
-      const orbit = key('D') - key('A') + (this.spectatingId ? 0 : key('E') - key('Q'));
+      const orbit = key('D') - key('A') + Number(this.held.has('ArrowRight')) - Number(this.held.has('ArrowLeft'));
       if (orbit) scene.orbit(orbit * dt * 285, 0);
       if (this.drag && !this.engine.canShoot(this.local())) this.cancelShot();
       const shot = this.shot();

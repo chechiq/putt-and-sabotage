@@ -129,6 +129,21 @@ describe('rolling', () => {
 });
 
 describe('restitution', () => {
+  it('limits impulse transfer on a fast ball collision', async () => {
+    const world = await createWorld();
+    world.addBall('a', at(-8, 0.5));
+    world.addBall('b', at(-6, 0.5));
+    run(world, 1.6);
+    launch(world, at(-7, 0.5), vel(19, 0));
+    let peak = 0;
+    const events = run(world, 0.3, () => {
+      peak = Math.max(peak, planar(ballOf(world, 'b').velocity));
+    });
+    expect(ofType(events, 'ball_bumped')).toHaveLength(1);
+    expect(peak).toBeGreaterThan(9);
+    expect(peak).toBeLessThanOrEqual(BALL.maxContactDelta + 0.01);
+  });
+
   it('ball against ball is 0.52', async () => {
     const world = await createWorld();
     world.addBall('a', at(-8, 0.5));
@@ -405,6 +420,7 @@ describe('traps', () => {
     });
     const used = ofType(events, 'portal_used');
     expect(used).toHaveLength(1);
+    expect(ballOf(world).teleportSeq).toBe(1);
     expect(used[0]).toMatchObject({ fromUid: blue.uid, toUid: orange.uid });
     // rot 6 faces +Z.
     expect(exitVelocity!.z).toBeGreaterThan(4);
@@ -540,17 +556,37 @@ describe('shots', () => {
     expect(ofType(fall, 'near_miss')).toHaveLength(0);
     world.addBall('b', at(0, 0.5));
     const respawn = ofType(run(world, 1.2), 'ball_respawned')[0]!;
+    expect(ballOf(world).teleportSeq).toBe(1);
     const gap = Math.hypot(respawn.position.x, respawn.position.z - 0.5);
     expect(gap).toBeGreaterThan(2 * R);
     expect(gap).toBeLessThan(0.8);
   });
 
-  it('reports a near miss for a ball that skirts the open edge', async () => {
+  it('does not replace a checkpoint on an exposed lip or above the deck', async () => {
+    const world = await createWorld('islands');
+    const safe = at(0, 0.5);
+    world.addBall('a', safe);
+    launch(world, at(0, 1.8), vel(0, 0));
+    run(world, 0.5);
+    expect(ballOf(world).asleep).toBe(true);
+    expect(ballOf(world).lastSafePosition).toEqual(safe);
+    expect(world.shoot('a', { x: 0, z: 1 }, 4)).toBe(true);
+    expect(ofType(run(world, 2), 'ball_respawned')[0]?.position).toEqual(safe);
+    world.addBall('a', at(0, 1, 0.5));
+    expect(ballOf(world).lastSafePosition.x).toBe(COURSES.islands.tee.x);
+  });
+
+  it('never counts an exposed edge as a near miss', async () => {
     const world = await createWorld();
     launch(world, at(4, 2.85), vel(6, 0));
     const near = ofType(run(world, 1), 'near_miss');
-    expect(near).toHaveLength(1);
-    expect(near[0]).toMatchObject({ cause: 'edge', playerId: 'a' });
+    expect(near).toHaveLength(0);
+  });
+
+  it('does not reward a slow pass near a saw', async () => {
+    const world = await createWorld('meadow', [trap('saw', -8, 1)]);
+    launch(world, at(-7.3, 1.5 + 0.04 + R + 0.1), vel(2.5, 0));
+    expect(ofType(run(world, 2), 'near_miss')).toHaveLength(0);
   });
 
   it('reports a near miss with the saw only once', async () => {

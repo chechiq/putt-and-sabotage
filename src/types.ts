@@ -134,6 +134,8 @@ export interface CourseDefinition {
   /** One trimesh per level, slopes and the cup well included. Shared by physics and rendering. */
   surfaceMeshes: SurfaceMesh[];
   walls: WallSegment[];
+  /** Exact open lips for layouts whose boundaries do not follow the metre grid. */
+  exposedEdges?: { a: Vec2; b: Vec2 }[];
   noBuildZones: Rect[];
   waypoints: Waypoint[];
   /** null means void. The cup opening returns the surrounding surface height. */
@@ -148,6 +150,8 @@ export type BallMode = 'active' | 'dead' | 'finished';
 
 export interface BallState {
   playerId: PlayerId;
+  /** Changes only across discontinuities in this round (portal, respawn). */
+  teleportSeq: number;
   position: Vec3;
   velocity: Vec3;
   rotation: Quat;
@@ -158,7 +162,7 @@ export interface BallState {
   hopAvailable: boolean;
   hasCoin: boolean;
   surface: SurfaceType | null;
-  /** Resting point the last stroke was taken from. */
+  /** Most recent stable position on a safe deck. */
   lastSafePosition: Vec3;
 }
 
@@ -181,7 +185,7 @@ export interface PhysicsTuning {
 
 /** `time` is roundTime. Attribution (3.5 s window) belongs to the rules, physics only reports contacts. */
 export type PhysicsEvent =
-  | { type: 'stroke'; time: number; playerId: PlayerId; speed: number; position: Vec3 }
+  | { type: 'stroke'; time: number; playerId: PlayerId; speed: number; position: Vec3; lastSafePosition?: Vec3 }
   | { type: 'hop'; time: number; playerId: PlayerId; position: Vec3 }
   | { type: 'wall_hit'; time: number; playerId: PlayerId; speed: number; position: Vec3 }
   | { type: 'land'; time: number; playerId: PlayerId; speed: number; position: Vec3 }
@@ -193,14 +197,14 @@ export type PhysicsEvent =
   | { type: 'cannon_fired'; time: number; trapUid: string; position: Vec3 }
   | { type: 'coin_taken'; time: number; playerId: PlayerId; trapUid: string; position: Vec3 }
   | { type: 'coin_returned'; time: number; playerId: PlayerId; trapUid: string }
-  | { type: 'near_miss'; time: number; playerId: PlayerId; cause: 'saw' | 'puck' | 'blackhole' | 'edge'; position: Vec3 }
+  | { type: 'near_miss'; time: number; playerId: PlayerId; cause: 'saw' | 'puck' | 'blackhole'; position: Vec3 }
   /** `manual` = the player pressed R. */
   | { type: 'ball_died'; time: number; playerId: PlayerId; cause: DeathCause | 'manual'; position: Vec3 }
   | { type: 'ball_respawned'; time: number; playerId: PlayerId; position: Vec3 }
-  | { type: 'ball_stopped'; time: number; playerId: PlayerId; position: Vec3 }
+  | { type: 'ball_stopped'; time: number; playerId: PlayerId; position: Vec3; lastSafePosition?: Vec3 }
   | { type: 'goal'; time: number; playerId: PlayerId; hasCoin: boolean; position: Vec3 };
 
-export interface BallCorrection { position: Vec3; velocity: Vec3 }
+export interface BallCorrection { position: Vec3; velocity: Vec3; teleportSeq?: number }
 
 export interface IPhysicsWorld {
   readonly roundTime: number;
@@ -255,6 +259,7 @@ export interface PlayerProfile {
 }
 
 export interface PlayerState extends PlayerProfile {
+  lastNearMiss?: number;
   connected: boolean;
   score: number;
   strokes: number;
@@ -335,9 +340,9 @@ export interface MatchState {
   awards: Partial<Record<AwardId, PlayerId>>;
 }
 
-export interface PlaceRequest { playerId: PlayerId; cell: Cell; rot: RotStep }
+export interface PlaceRequest { playerId: PlayerId; cell: Cell; rot: RotStep; trapId?: TrapId; y?: number; portalRole?: 'blue'|'orange' }
 export type PlaceError =
-  | 'wrong_phase' | 'no_item' | 'void' | 'occupied' | 'tee' | 'cup' | 'no_build_zone' | 'uneven' | 'bad_rotation' | 'bad_target';
+  | 'wrong_card' | 'portal_step' | 'wrong_phase' | 'no_item' | 'void' | 'occupied' | 'tee' | 'cup' | 'no_build_zone' | 'uneven' | 'bad_rotation' | 'bad_target';
 export type PlaceResult = { ok: true; needsSecond: boolean } | { ok: false; error: PlaceError };
 
 export type GameEvent =
@@ -521,7 +526,7 @@ export interface ISoundEngine {
 export type PlayerAction =
   | { type: 'pick'; playerId: PlayerId; cardUid: string }
   | { type: 'ghost'; playerId: PlayerId; trapId: TrapId; cell: Cell; rot: RotStep }
-  | { type: 'place'; playerId: PlayerId; cell: Cell; rot: RotStep }
+  | ({ type: 'place' } & PlaceRequest)
   | { type: 'detonate'; playerId: PlayerId; trapUid: string }
   | { type: 'shoot'; playerId: PlayerId; dir: Vec2; speed: number }
   | { type: 'hop'; playerId: PlayerId }
@@ -545,7 +550,7 @@ export interface IBotController {
 
 // ---------------------------------------------------------------- network
 
-export interface BallSnapshot { id: PlayerId; p: [number, number, number]; v: [number, number, number]; m: BallMode; c: boolean }
+export interface BallSnapshot { teleportSeq:number; id: PlayerId; p: [number, number, number]; v: [number, number, number]; m: BallMode; c: boolean }
 export interface PuckSnapshot { id: number; p: [number, number, number]; v: [number, number, number]; o: PlayerId }
 export interface Snapshot { type: 'snapshot'; seq: number; roundTime: number; balls: BallSnapshot[]; pucks: PuckSnapshot[] }
 
@@ -554,6 +559,7 @@ export type GuestPacket =
   | { type: 'profile'; profile: PlayerProfile }
   | { type: 'action'; action: PlayerAction };
 export type HostPacket =
+  | { type: 'PLACE_REJECTED'; reason: PlaceError }
   | { type: 'welcome'; playerId: PlayerId; config: MatchConfig; players: PlayerProfile[] }
   | { type: 'rejected'; reason: 'full' | 'in_match' }
   | { type: 'lobby'; config: MatchConfig; players: PlayerProfile[] }

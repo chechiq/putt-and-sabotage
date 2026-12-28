@@ -5,7 +5,7 @@ import type { PlayerProfile, Snapshot } from '../src/types';
 const player: PlayerProfile = {id:'p1',name:'<Лена>',bot:'chaotic',hatId:'duck',color:'#f827aa',pattern:'star'};
 function frame(seq: number, x: number): Snapshot {
   return {type:'snapshot',seq,roundTime:seq*.04,
-    balls:[{id:'p1',p:[x,1,0],v:[0,1,2],m:'active',c:false}],
+    balls:[{teleportSeq:0,id:'p1',p:[x,1,0],v:[0,1,2],m:'active',c:false}],
     pucks:[{id:2,p:[x,0,1],v:[0,0,0],o:'g2'}]};
 }
 
@@ -25,13 +25,13 @@ describe('network protocol',()=>{
     expect(validAction({...ghost,rot:1},'g2')).toBe(false);
     expect(validAction({...ghost,cell:{cx:1,cz:2.5}},'g2')).toBe(false);
   });
-  it('interpolates 70 ms behind arrival, discards late packets and avoids extrapolation',()=>{
+  it('interpolates 60 ms behind arrival, discards late packets and avoids extrapolation',()=>{
     const buffer=new SnapshotBuffer();
     expect(buffer.sample(0)).toBeNull();
     expect(buffer.push(frame(1,0),100)).toBe(true);
     expect(buffer.push(frame(2,1),140)).toBe(true);
     expect(buffer.push(frame(1,5),150)).toBe(false);
-    const sample=buffer.sample(190)!;
+    const sample=buffer.sample(180)!;
     expect(sample.balls[0]!.p[0]).toBeCloseTo(.5);
     expect(sample.pucks[0]!.p[0]).toBeCloseTo(.5);
     expect(sample.roundTime).toBeCloseTo(.06);
@@ -45,7 +45,11 @@ describe('network protocol',()=>{
     buffer.push(frame(2,9),140);
     expect(buffer.sample(190)?.balls[0]!.p[0]).toBe(0);
     expect(buffer.sample(210)?.balls[0]!.p[0]).toBe(9);
-    buffer.push({...frame(3,3),roundTime:0},220);
+    const warp=frame(3,8);
+    warp.balls[0].teleportSeq=1;
+    buffer.push(warp,212);
+    expect(buffer.sample(213)?.balls[0].p[0]).toBe(8);
+    buffer.push({...frame(4,3),roundTime:0},220);
     expect(buffer.sample(230)?.balls[0]!.p[0]).toBe(3);
   });
 });

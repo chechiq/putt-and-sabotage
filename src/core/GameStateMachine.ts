@@ -1,11 +1,12 @@
 /** Match rules: phases, party box, building, strokes, credits, results. No rendering, no physics. */
-import { RULES, TIMERS, TRAPS } from '../constants';
+import { NEAR_MISS, RULES, TIMERS, TRAPS } from '../constants';
 import type {
   BotPersona, CourseDefinition, GameEvent, IGameStateMachine, MatchConfig, MatchState, MatchStats, PartyCard,
   Phase, PhysicsEvent, PlaceError, PlaceRequest, PlaceResult, PlayerId, PlayerProfile, PlayerState, RotStep,
   TrapState,
 } from '../types';
 import { autoPortalExit, bombTargets, placementError, trapPosition } from './BuildGrid';
+import { COURSES } from './CourseDefinitions';
 import { dealCards } from './PartyBox';
 import { attributeDeath, computeAwards, isComebackEligible, rankPlayers, scoreRound } from './Scoring';
 import { createRng } from './shared';
@@ -73,6 +74,8 @@ export class GameStateMachine implements IGameStateMachine {
   }
 
   loadState(state: MatchState): void {
+    // The course's functions are not serialized in a peer snapshot.
+    this.course = COURSES[state.config.courseId];
     this.data = JSON.parse(JSON.stringify(state)) as MatchState;
   }
 
@@ -127,9 +130,14 @@ export class GameStateMachine implements IGameStateMachine {
     const actor = this.builder(req.playerId);
     if (typeof actor === 'string') return { ok: false, error: actor };
     const trapId = actor.card.trapId;
+    if (req.trapId && req.trapId !== trapId) return { ok:false, error:'wrong_card' };
+    if (trapId === 'portal' && req.portalRole && req.portalRole !== (this.pendingPortal(req.playerId) ? 'orange' : 'blue'))
+      return { ok:false, error:'portal_step' };
     if (trapId === 'bomb' || !this.course) return { ok: false, error: 'bad_target' };
     const error = placementError(this.course, this.data.traps, trapId, req.cell, req.rot);
     if (error) return { ok: false, error };
+    if (req.y !== undefined && Math.abs(trapPosition(this.course, trapId, req.cell, req.rot).y - req.y) > 0.001)
+      return { ok:false, error:'uneven' };
     return { ok: true, needsSecond: trapId === 'portal' && !this.pendingPortal(req.playerId) };
   }
 
@@ -283,6 +291,7 @@ export class GameStateMachine implements IGameStateMachine {
     p.lastBumpedByPlayerId = null;
     p.lastBumpedTime = 0;
     p.nearMisses = 0;
+    delete p.lastNearMiss;
   }
 
   private startPlay(): void {
@@ -314,7 +323,7 @@ export class GameStateMachine implements IGameStateMachine {
         p.strokes++;
         p.stats.strokes++;
         p.hopAvailable = true;
-        p.lastSafePosition = { ...event.position };
+        if (event.lastSafePosition) p.lastSafePosition = { ...event.lastSafePosition };
         break;
       case 'hop':
         p.hopAvailable = false;
@@ -334,15 +343,20 @@ export class GameStateMachine implements IGameStateMachine {
         p.hasCoin = false;
         break;
       case 'near_miss':
-        if (p.nearMisses >= 2 || s.phase !== 'PLAY_PHASE') break;
+        if (p.nearMisses >= NEAR_MISS.maxPerRound || event.time - (p.lastNearMiss ?? -Infinity) < NEAR_MISS.cooldown || s.phase !== 'PLAY_PHASE') break;
+        p.lastNearMiss = event.time;
         p.nearMisses++;
         p.stats.nearMisses++;
         this.emit({ type: 'near_miss_credit', playerId: p.id });
         break;
       case 'ball_died':
         this.die(p, event.time, event.cause !== 'manual');
+        this.settle(p);
         break;
       case 'ball_stopped':
+        if (event.lastSafePosition) p.lastSafePosition = { ...event.lastSafePosition };
+        this.settle(p);
+        break;
       case 'ball_respawned':
         this.settle(p);
         break;
@@ -354,7 +368,7 @@ export class GameStateMachine implements IGameStateMachine {
   }
 
   private die(p: PlayerState, time: number, creditable: boolean): void {
-    p.strokes++;
+    p.strokes = Math.min(RULES.strokeLimit, p.strokes + 1);
     p.stats.strokes++;
     p.stats.deaths++;
     p.hasCoin = false;

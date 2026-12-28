@@ -125,7 +125,7 @@
 #putt-ui .selection strong {font-size:1.24em}
 #putt-ui .selection small,#putt-ui .watch b {display:block}
 #putt-ui .invalid {color:#b8261a}
-#putt-ui .watch {text-align:center}
+#putt-ui .watch {text-align:center;bottom:calc(3.2% + 4em + 16px)}
 #putt-ui .taunts {left:auto;right:2%;bottom:3%;font-size:.86em;flex-direction:column;align-items:stretch}
 #putt-ui .taunts button {justify-content:flex-start}
 #putt-ui .strokes {bottom:3%;flex-direction:column;align-items:flex-start}

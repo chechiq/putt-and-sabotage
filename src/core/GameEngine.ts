@@ -68,6 +68,7 @@ export class GameEngine {
       this.physics.setHopEnabled(state.config.hopEnabled);
     }
     if (newPhase) this.enterPhase(state.phase);
+    this.removeInactive();
     if (state.phase === 'BUILD_PHASE' && (newPhase ||
       previous.traps.length !== state.traps.length ||
       previous.traps.some((t,i) => t.uid !== state.traps[i]?.uid))) this.syncTraps();
@@ -128,10 +129,17 @@ export class GameEngine {
       }
       if (this.state.phase === 'TIEBREAKER') this.rules.setCupDistances(this.cupDistances());
       this.rules.tick(dt);
+      if (running) this.removeInactive();
       for (const [id, wait] of this.tauntWait) this.tauntWait.set(id, Math.max(0, wait - dt));
     }
     this.drain(game);
     return { game, physics, taunts: this.taunts.splice(0) };
+  }
+
+  private removeInactive() {
+    for (const p of this.state.players) {
+      if ((p.retired || p.finished) && this.physics.getBall(p.id)) this.physics.removeBall(p.id);
+    }
   }
 
   private drain(into: GameEvent[]): void {

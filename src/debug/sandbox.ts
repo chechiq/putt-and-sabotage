@@ -8,7 +8,7 @@ import { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { PhysicsEvent, PlaceError, RotStep } from '../types';
 
 const ERRORS: Record<PlaceError, string> = {
-  wrong_phase: 'Сейчас нельзя', no_item: 'Нечего ставить', void: 'Тут пустота', occupied: 'Занято', tee: 'Слишком близко к старту',
+  wrong_card:'Другая карта', portal_step:'Другой портал', wrong_phase: 'Сейчас нельзя', no_item: 'Нечего ставить', void: 'Тут пустота', occupied: 'Занято', tee: 'Слишком близко к старту',
   cup: 'Слишком близко к лунке', no_build_zone: 'На склоне нельзя', uneven: 'Неровно', bad_rotation: 'Так не повернуть',
   bad_target: 'Сюда нельзя',
 };

@@ -3,7 +3,8 @@ import { RULES, SUPER_BOMB_NAME, TAUNTS, TRAP_SPECS } from '../constants';
 import { ball, button, esc } from './lobby';
 import { icon } from './art';
 
-const labels: Partial<Record<PlaceError, string>> = {
+export const labels: Record<PlaceError, string> = {
+  wrong_card: 'Предмет уже сменился', portal_step: 'Проверь, какой портал нужно поставить',
   bad_rotation: 'Поверни предмет', bad_target: 'Выбери ловушку', occupied: 'Уже занято', void: 'За краем поля',
   cup: 'Слишком близко к лунке', tee: 'Слишком близко к старту', no_build_zone: 'Здесь строить нельзя',
   uneven: 'Нужна ровная площадка', no_item: 'Нет предмета', wrong_phase: 'Время вышло',
@@ -94,7 +95,7 @@ function play(v: UIView, p: PlayerState | undefined) {
     <div class="ui-interactive taunts row">${Object.entries(TAUNTS).map(([n, line]) => button('taunt:' + n, key(n,line))).join('')}</div>
     <div class="ui-interactive panel hints">
     ${watching ? '' : key('ЛКМ', 'оттяни и отпусти') + key('R','возврат (+1)')}
-    ${key('Q / E','камера')}${key('Tab','вид сверху')}</div>`;
+    ${key('A / D · ← / →','камера')}${key('Tab','вид сверху')}</div>`;
 }
 
 function score(s: MatchState, icons: UIIcons) {

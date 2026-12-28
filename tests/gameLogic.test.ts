@@ -56,6 +56,21 @@ function toPlay(m: GameStateMachine): void {
   expect(m.state.phase).toBe('PLAY_PHASE');
 }
 
+it('restores guest course validation and rejects stale portal endpoints', () => {
+  const host = start(2,'online');
+  build(host,{a:'fan',b:'portal'});
+  const guest = new GameStateMachine();
+  guest.loadState(host.state);
+  const a = {playerId:'b',trapId:'portal',cell:{cx:0,cz:0},rot:0,y:0,portalRole:'blue'} as const;
+  expect(guest.validatePlacement(a)).toEqual({ok:true,needsSecond:true});
+  expect(host.placeTrap(a)).toEqual({ok:true,needsSecond:true});
+  guest.loadState(host.state);
+  const b = {...a,cell:{cx:1,cz:0}};
+  expect(guest.validatePlacement(b)).toEqual({ok:false,error:'portal_step'});
+  expect(guest.validatePlacement({...b,portalRole:'orange'})).toEqual({ok:true,needsSecond:false});
+  expect(guest.validatePlacement({...a,playerId:'a',trapId:'fan'})).toEqual({ok:false,error:'occupied'});
+});
+
 const base = (playerId: string, time: number) => ({ time, playerId, position: at(0, 0) });
 const stroke = (m: GameStateMachine, id: string, time = 0) => m.handlePhysicsEvent({ type: 'stroke', speed: 5, ...base(id, time) });
 const stop = (m: GameStateMachine, id: string, time = 0) => m.handlePhysicsEvent({ type: 'ball_stopped', ...base(id, time) });
@@ -68,8 +83,8 @@ const touch = (m: GameStateMachine, id: string, ownerId: string, time: number) =
   m.handlePhysicsEvent({ type: 'trap_touched', trapUid: 'x', trapId: 'saw', ownerId, ...base(id, time) });
 const bump = (m: GameStateMachine, id: string, byPlayerId: string, time: number) =>
   m.handlePhysicsEvent({ type: 'ball_bumped', byPlayerId, speed: 3, ...base(id, time) });
-const nearMiss = (m: GameStateMachine, id: string) =>
-  m.handlePhysicsEvent({ type: 'near_miss', cause: 'saw', ...base(id, 0) });
+const nearMiss = (m: GameStateMachine, id: string, time: number) =>
+  m.handlePhysicsEvent({ type: 'near_miss', cause: 'saw', ...base(id, time) });
 const score = (m: GameStateMachine, id: string) => m.state.lastResult!.segments[id]!.map((s) => [s.reason, s.points]);
 const ofType = <T extends GameEvent['type']>(events: GameEvent[], type: T) =>
   events.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
@@ -160,7 +175,10 @@ describe('attribution', () => {
   it('caps near misses at two per round', () => {
     const m = start();
     toPlay(m);
-    for (let i = 0; i < 4; i++) nearMiss(m, 'a');
+    nearMiss(m,'a',0);
+    nearMiss(m,'a',3.99);
+    expect(P(m,'a').nearMisses).toBe(1);
+    for (let i = 1; i < 10; i++) nearMiss(m, 'a', 4*i);
     goal(m, 'b');
     m.tick(100);
     expect(score(m, 'a')).toEqual([['nearMiss', 10]]);
@@ -205,7 +223,7 @@ describe('play phase', () => {
     for (let i = 0; i < 8; i++) stroke(m, 'b');
     expect(m.state.phase).toBe('PLAY_PHASE');
     die(m, 'b');
-    expect(P(m, 'b').retired).toBe(false);
+    expect(P(m, 'b').retired).toBe(true);
     respawn(m, 'b');
     expect(P(m, 'b').retired).toBe(true);
     expect(m.state.phase).toBe('SCORE_PHASE');
@@ -229,10 +247,11 @@ describe('director', () => {
     dealCards(createRng(seed), { round: 4, impassableStreak: 0, tooEasyStreak: 0, hasTraps: true, ...patch });
   const seeds = Array.from({ length: 40 }, (_, i) => i);
 
-  it('deals 5-6 cards and reacts to streaks', () => {
+  it('deals six distinct cards and reacts to streaks', () => {
     for (const s of seeds) {
-      expect([5, 6]).toContain(deal(s).length);
+      expect(new Set(deal(s).map(c=>c.trapId)).size).toBe(6);
       const once = deal(s, { impassableStreak: 1 });
+      expect(new Set(once.map(c=>c.trapId)).size).toBe(6);
       expect(once.some((c) => c.trapId === 'bomb' && !c.superBomb)).toBe(true);
       expect(once.some((c) => c.trapId === 'ramp')).toBe(true);
       expect(deal(s, { impassableStreak: 2 }).some((c) => c.superBomb)).toBe(true);

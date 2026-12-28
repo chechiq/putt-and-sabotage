@@ -61,7 +61,7 @@ export class Terrain {
   readonly walls: readonly Obstacle[];
   /** Walls and solid trap bodies. Ramps are part of the ground instead. */
   readonly obstacles: readonly Obstacle[];
-  /** Unit pieces of the surface border without a wall. */
+  /** Exposed pieces of the surface border without a wall. */
   readonly openEdges: readonly { a: Vec2; b: Vec2 }[];
   readonly hasSlopes: boolean;
   readonly lowestY: number;
@@ -76,7 +76,7 @@ export class Terrain {
     this.overlays = this.traps.filter((t) => t.state.trapId === 'ice' || t.state.trapId === 'glue');
     this.walls = course.walls.map(wallObstacle);
     this.obstacles = [...this.walls, ...this.traps.flatMap(trapObstacles)];
-    this.openEdges = findOpenEdges(course, this.walls);
+    this.openEdges = course.exposedEdges ?? findOpenEdges(course, this.walls);
     this.hasSlopes = this.ramps.length > 0 || course.noBuildZones.length > 0;
     this.lowestY = Math.min(...course.surfaceMeshes.map((m) => m.y));
   }
@@ -112,9 +112,9 @@ export class Terrain {
   distanceToOpenEdge(x: number, z: number): number {
     let best = Infinity;
     for (const { a, b } of this.openEdges) {
-      const px = Math.min(Math.max(x, Math.min(a.x, b.x)), Math.max(a.x, b.x));
-      const pz = Math.min(Math.max(z, Math.min(a.z, b.z)), Math.max(a.z, b.z));
-      best = Math.min(best, Math.hypot(x - px, z - pz));
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - a.x - t * dx, z - a.z - t * dz));
     }
     return best;
   }

@@ -10,7 +10,6 @@ export interface DirectorInput {
   hasTraps: boolean;
 }
 
-const MAX_COPIES = 2;
 
 export function cardWeight(trapId: TrapId, input: DirectorInput): number {
   let weight = TRAP_SPECS[trapId].boxWeight;
@@ -35,10 +34,13 @@ export function dealCards(rng: Rng, input: DirectorInput): PartyCard[] {
 
   while (picks.length < count) {
     const pool = TRAP_IDS.map((id) => {
-      const copies = picks.filter((p) => p.trapId === id).length;
-      const full = copies >= (id === 'bomb' || id === 'gold_coin' ? 1 : MAX_COPIES);
+      const full = picks.some(p => p.trapId === id);
       return { id, weight: full ? 0 : cardWeight(id, input) };
     }).filter((e) => e.weight > 0);
+    if (!pool.length) {
+      if (picks.length && new Set(picks.map(p => p.trapId)).size === picks.length) add(picks[0].trapId);
+      break;
+    }
     let roll = rng.next() * pool.reduce((sum, e) => sum + e.weight, 0);
     const chosen = pool.find((e) => (roll -= e.weight) < 0) ?? pool[pool.length - 1]!;
     add(chosen.id);
