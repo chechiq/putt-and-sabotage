@@ -188,7 +188,7 @@ export class GameApp {
         break;
       case 'rematch':
         if (this.net.role === 'guest') return;
-        this.engine.rematch(seed());
+        this.engine.rematch(seed(),intent.keepTraps);
         this.prepare();
         break;
     }

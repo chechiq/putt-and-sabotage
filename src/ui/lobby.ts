@@ -45,7 +45,7 @@ export function lobby(view: LobbyView, settings: Settings, icons: UIIcons) {
       </div>
       <section class="ui-interactive sheet">
         <header class="row"><h2>${icon('goal')}Поле</h2>
-          ${button('rules', `${icon('tune')} До ${config.targetScore} очков`, 'rules', 'Правила матча', locked)}
+          ${button('rules', `${icon('tune')} Правила · до ${config.targetScore} очков`, 'rules', 'Правила матча', locked)}
         </header>
         <div class="courses">${courses}</div>
         <div class="bot-row">
@@ -92,7 +92,14 @@ export function modal(dialog: Dialog, settings: Settings, icons: UIIcons, netDis
     case 'rules':
       body = `<h3>Очков до победы</h3>
         ${options('targetScore', RULES.targetScores.map(String), String(config.targetScore), RULES.targetScores.map(String))}
-        ${toggle('hopEnabled', config.hopEnabled, 'Прыжок мяча (Hop)')}
+        <h3>Удары</h3>
+        ${options('turns',['no','yes'],config.turns?'yes':'no',['Одновременно','По очереди'])}
+        ${config.turns?'<p>На удар 15 секунд. Пропуск стоит один удар.</p>':''}
+        ${toggle('doubleStart',config.doubleStart,'Двойной старт · 2 ловушки')}
+        ${toggle('collisions',config.collisions,'Коллизии мячей')}
+        ${toggle('hopEnabled', config.hopEnabled, 'Микро-прыжок · F / Пробел')}
+        ${toggle('turbo',config.turbo,'Турбо-хаос')}
+        <p>Турбо усиливает вентиляторы, бамперы и поршни на 35% и даёт ×1,5 очков за ловушки и тараны.</p>
         <p>Количество и сложность ботов выбираются под карточками полей.</p>`;
       break;
     case 'settings':

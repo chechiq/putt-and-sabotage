@@ -112,6 +112,52 @@ it('restores guest course validation and rejects stale portal endpoints', () => 
   expect(guest.validatePlacement({...a,playerId:'a',trapId:'fan'})).toEqual({ok:false,error:'occupied'});
 });
 
+it('keeps build simultaneous and rotates the 15 second clock after a shot or timeout',()=>{
+  const m=start(2);
+  m.state.config.turns=true;
+  build(m,{a:'fan',b:'bumper'});
+  expect(m.state.turnId).toBeNull();
+  m.tick(19);
+  expect(m.state.timeLeft).toBe(15);
+  expect([m.mayShoot('a'),m.mayShoot('b')]).toEqual([true,false]);
+  stroke(m,'a');
+  expect(m.mayShoot('a')).toBe(false);
+  stop(m,'a');
+  expect(m.mayShoot('b')).toBe(true);
+  m.tick(15);
+  expect(P(m,'b').strokes).toBe(1);
+  expect(m.mayShoot('a')).toBe(true);
+  goal(m,'a');
+  expect([m.state.turnId,m.state.hurry]).toEqual(['b',false]);
+  for(let i=0;i<7;i++) m.tick(15);
+  expect(m.state.phase).toBe('SCORE_PHASE');
+  const normal=start(2);
+  toPlay(normal);
+  expect([normal.mayShoot('a'),normal.mayShoot('b')]).toEqual([true,true]);
+});
+
+it('preserves the built course on chaos rematch, resets scores and avoids UID collisions',()=>{
+  const m=start(2);
+  build(m,{a:'fan',b:'portal'});
+  m.placeTrap({playerId:'a',cell:{cx:0,cz:0},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:1,cz:1},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:4,cz:2},rot:0});
+  P(m,'a').score=100;
+  m.rematch(3,true);
+  expect(m.state.traps.length).toBe(3);
+  expect(P(m,'a').score).toBe(0);
+  build(m,{a:'fan',b:'portal'});
+  m.placeTrap({playerId:'a',cell:{cx:-3,cz:-3},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:4,cz:4},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:5,cz:5},rot:0});
+  expect(new Set(m.state.traps.map(t=>t.uid)).size).toBe(6);
+  m.rematch(4);
+  expect(m.state.traps).toHaveLength(0);
+  m.state.config.doubleStart=true;
+  m.rematch(5);
+  expect(m.state.traps).toHaveLength(2);
+});
+
 const base = (playerId: string, time: number) => ({ time, playerId, position: at(0, 0) });
 const stroke = (m: GameStateMachine, id: string, time = 0) => m.handlePhysicsEvent({ type: 'stroke', speed: 5, ...base(id, time) });
 const stop = (m: GameStateMachine, id: string, time = 0) => m.handlePhysicsEvent({ type: 'ball_stopped', ...base(id, time) });

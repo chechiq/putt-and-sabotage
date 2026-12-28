@@ -336,6 +336,8 @@ export interface MatchState {
   /** Seconds left in the phase. null outside timed phases. */
   timeLeft: number | null;
   hurry: boolean;
+  turnId: PlayerId | null;
+  resolvingShot: boolean;
   players: PlayerState[];
   cards: PartyCard[];
   traps: TrapState[];
@@ -371,7 +373,7 @@ export interface IGameStateMachine {
   readonly state: MatchState;
   startMatch(config: MatchConfig, players: readonly PlayerProfile[], course: CourseDefinition): void;
   /** Clean course, same players. */
-  rematch(seed: number): void;
+  rematch(seed: number, keepTraps?: boolean): void;
   toLobby(): void;
   /** dt is simulation time. */
   tick(dt: number): void;
@@ -633,7 +635,7 @@ export type UIIntent =
   | { type: 'pick_card'; cardUid: string }
   | { type: 'taunt'; tauntId: TauntId }
   | { type: 'spectate'; step: 1 | -1 }
-  | { type: 'rematch' }
+  | { type: 'rematch'; keepTraps?: boolean }
   | { type: 'to_lobby' };
 
 export interface UIView {

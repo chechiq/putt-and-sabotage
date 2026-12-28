@@ -29,7 +29,7 @@ function newPlayer(p: PlayerProfile): PlayerState {
 
 function emptyState(config: MatchConfig): MatchState {
   return {
-    phase: 'LOBBY', config, round: 0, timeLeft: null, hurry: false, players: [], cards: [], traps: [],
+    phase: 'LOBBY', config, round: 0, timeLeft: null, hurry: false, turnId:null, resolvingShot:false, players: [], cards: [], traps: [],
     impassableStreak: 0, tooEasyStreak: 0, lastResult: null, tiebreakerIds: [], ranking: [], awards: {},
   };
 }
@@ -49,20 +49,43 @@ export class GameStateMachine implements IGameStateMachine {
 
   // ------------------------------------------------------------ match flow
 
-  startMatch(config: MatchConfig, players: readonly PlayerProfile[], course: CourseDefinition): void {
+  startMatch(config: MatchConfig, players: readonly PlayerProfile[], course: CourseDefinition, retained: TrapState[] = []): void {
     this.events = [];
     this.course = course;
     this.data = emptyState({ ...config });
     this.data.players = players.map(newPlayer);
     this.data.round = 1;
+    this.data.traps = [...retained];
+    if (config.doubleStart) this.seedCourse(course);
     this.startPartyBox();
   }
 
-  rematch(seed: number): void {
+  private uniqueId(base:string) {
+    let uid=base;
+    let suffix=0;
+    while(this.data.traps.some(t => t.uid===uid || t.pairUid===uid)) uid=base+'-'+(++suffix);
+    return uid;
+  }
+
+  private seedCourse(course:CourseDefinition) {
+    const rng=this.rng(3);
+    const anchors=course.waypoints.filter(w=>w.tags.includes('choke'));
+    for (const trapId of ['bumper','spring_pad'] as const) {
+      const anchor=anchors.length ? rng.pick(anchors) : course.cup;
+      const cells=[];
+      for(let cx=course.bounds.minX;cx<course.bounds.maxX;cx++)
+        for(let cz=course.bounds.minZ;cz<course.bounds.maxZ;cz++)
+          cells.push({cx,cz,d:Math.hypot(cx+.5-anchor.x,cz+.5-anchor.z)+rng.next()*3});
+      const cell=cells.sort((a,b)=>a.d-b.d).find(c=>!placementError(course,this.data.traps,trapId,c,0));
+      if(cell) this.data.traps.push({...this.baseTrap('course',trapId,{cx:cell.cx,cz:cell.cz},0),uid:this.uniqueId('starter-'+trapId)});
+    }
+  }
+
+  rematch(seed: number, keepTraps=false): void {
     if (!this.course) return;
     const profiles = this.data.players;
     const connected = profiles.map((p) => p.connected);
-    this.startMatch({ ...this.data.config, seed }, profiles, this.course);
+    this.startMatch({ ...this.data.config, seed }, profiles, this.course, keepTraps ? this.data.traps : []);
     this.data.players.forEach((p, i) => (p.connected = connected[i]!));
   }
 
@@ -102,7 +125,16 @@ export class GameStateMachine implements IGameStateMachine {
       if (s.timeLeft !== null) {
         s.timeLeft = Math.max(0, s.timeLeft - dt);
         if (s.timeLeft > EPS) return;
-        if (s.phase === 'TIEBREAKER') this.decideByDistance();
+        if (s.turnId) {
+          const owner=this.player(s.turnId)!;
+          if (!s.resolvingShot) {
+            owner.strokes++;
+            owner.stats.strokes++;
+            this.settle(owner);
+          }
+          this.nextTurn();
+          this.afterPlayChange();
+        } else if (s.phase === 'TIEBREAKER') this.decideByDistance();
         else {
           for (const p of s.players) if (!p.finished) p.retired = true;
           this.endRound();
@@ -152,7 +184,7 @@ export class GameStateMachine implements IGameStateMachine {
       this.addPortal(p.id, req.cell, req.rot, blue);
       if (!blue) return result;
     } else {
-      this.addTrap({ ...this.baseTrap(p.id, trapId, req.cell, req.rot), uid: `t${s.round}-${p.id}` });
+      this.addTrap({ ...this.baseTrap(p.id, trapId, req.cell, req.rot), uid: this.uniqueId(`t${s.round}-${p.id}`) });
     }
     this.finishBuild(p);
     return result;
@@ -196,7 +228,7 @@ export class GameStateMachine implements IGameStateMachine {
   }
 
   private addPortal(ownerId: PlayerId, cell: PlaceRequest['cell'], rot: RotStep, blue: TrapState | null): void {
-    const pairUid = blue?.pairUid ?? `p${this.data.round}-${ownerId}`;
+    const pairUid = blue?.pairUid ?? this.uniqueId(`p${this.data.round}-${ownerId}`);
     this.addTrap({
       ...this.baseTrap(ownerId, 'portal', cell, rot),
       uid: `${pairUid}-${blue ? 'orange' : 'blue'}`,
@@ -300,13 +332,29 @@ export class GameStateMachine implements IGameStateMachine {
     for (const p of s.players) this.resetRoundFields(p);
     s.hurry = false;
     s.timeLeft = TIMERS.play;
+    if (s.config.turns) this.nextTurn();
     this.enter('PLAY_PHASE');
+  }
+
+  private nextTurn() {
+    const s=this.data;
+    const start=s.players.findIndex(p=>p.id===s.turnId);
+    s.resolvingShot=false;
+    s.turnId=null;
+    for(let i=1;i<=s.players.length;i++) {
+      const p=s.players[(start+i)%s.players.length];
+      if (p.finished || p.retired) continue;
+      s.turnId=p.id;
+      s.timeLeft=TIMERS.turn;
+      return;
+    }
   }
 
   mayShoot(playerId: PlayerId): boolean {
     const s = this.data;
     const p = this.player(playerId);
     if (s.phase !== 'PLAY_PHASE' && s.phase !== 'TIEBREAKER') return false;
+    if (s.turnId && (s.turnId!==playerId || s.resolvingShot)) return false;
     if (!p || p.finished || p.retired || p.strokes >= RULES.strokeLimit) return false;
     if (s.phase === 'TIEBREAKER' && !s.tiebreakerIds.includes(playerId)) return false;
     return true;
@@ -320,6 +368,10 @@ export class GameStateMachine implements IGameStateMachine {
 
     switch (event.type) {
       case 'stroke':
+        if (s.turnId===p.id) {
+          s.resolvingShot=true;
+          s.timeLeft=TIMERS.rollLimit;
+        }
         p.strokes++;
         p.stats.strokes++;
         p.hopAvailable = true;
@@ -364,6 +416,8 @@ export class GameStateMachine implements IGameStateMachine {
         this.goal(p, event.time, event.hasCoin);
         break;
     }
+    if (s.turnId===p.id && (p.finished || p.retired || event.type==='ball_died' || (s.resolvingShot && event.type==='ball_stopped')))
+      this.nextTurn();
     this.afterPlayChange();
   }
 
@@ -411,7 +465,7 @@ export class GameStateMachine implements IGameStateMachine {
     p.stats.goals++;
     if (p.strokes === 1) p.stats.holesInOne++;
     this.emit({ type: 'player_finished', playerId: p.id, strokes: p.strokes, holeInOne: p.strokes === 1 });
-    if (s.hurry) return;
+    if (s.hurry || s.turnId) return;
     s.hurry = true;
     if (s.timeLeft !== null) s.timeLeft = Math.min(s.timeLeft, TIMERS.hurry);
     this.emit({ type: 'hurry' });
@@ -438,11 +492,13 @@ export class GameStateMachine implements IGameStateMachine {
 
   private endRound(): void {
     const s = this.data;
+    s.turnId=null;
+    s.resolvingShot=false;
     const { outcome, segments } = scoreRound(s.players.map((p) => ({
       id: p.id, finished: p.finished, finishOrder: p.finishOrder, strokes: p.strokes, hasCoin: p.hasCoin,
       isComebackEligible: p.isComebackEligible, nearMisses: p.nearMisses,
       trapKills: this.kills[p.id]?.trap ?? 0, ramKills: this.kills[p.id]?.ram ?? 0,
-    })));
+    })), s.config.turbo);
     for (const p of s.players) p.score += segments[p.id]!.reduce((sum, seg) => sum + seg.points, 0);
     s.impassableStreak = outcome === 'impassable' ? s.impassableStreak + 1 : 0;
     s.tooEasyStreak = outcome === 'too_easy' ? s.tooEasyStreak + 1 : 0;

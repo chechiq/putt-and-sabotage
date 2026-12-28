@@ -87,6 +87,10 @@ export class BotController implements IBotController {
     }
     if (m.phase === 'BUILD_PHASE' && p.card && !p.buildDone) return this.build(dt, ctx, p, p.card.trapId);
     if ((m.phase !== 'PLAY_PHASE' && m.phase !== 'TIEBREAKER') || p.retired || p.finished) return [];
+    if(m.turnId && m.turnId!==playerId) {
+      this.thinking=null;
+      return [];
+    }
     const ball = physics.getBall(playerId);
     if (!ball || ball.mode !== 'active') return [];
     if (!ball.canShoot) {
@@ -97,7 +101,7 @@ export class BotController implements IBotController {
       }
       return [];
     }
-    if (p.strokes >= RULES.strokeLimit || this.wait > 0) return [];
+    if (m.resolvingShot || p.strokes >= RULES.strokeLimit || this.wait > 0) return [];
     const shot = this.search(ctx, ball.position, dt);
     if (!shot) return [];
     this.thinking = null;

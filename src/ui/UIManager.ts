@@ -51,7 +51,7 @@ export class UIManager implements IUIManager {
         if (field.type === 'range') {
           const key = field.name as 'volumeMusic' | 'volumeEffects' | 'volumeMaster';
           this.settings[key] = field.valueAsNumber;
-        } else this.settings.config[field.name as 'hopEnabled'] = field.checked;
+        } else this.settings.config[field.name as 'hopEnabled'|'doubleStart'|'collisions'|'turbo'] = field.checked;
         this.changed(false);
       }
     });
@@ -122,6 +122,8 @@ export class UIManager implements IUIManager {
         if (!this.dialog && this.root.dataset.phase !== 'LOBBY') this.showBanner(this.settings.volumeMaster ? 'Звук включён' : 'Звук выключен', undefined, 1);
         break;
       case 'course': this.settings.config.courseId = value as CourseId; break;
+      case 'chaos': this.handler?.({type:'rematch',keepTraps:true}); return;
+      case 'turns': this.settings.config.turns = value==='yes'; break;
       case 'botCount': this.settings.config.botCount = Math.min(Number(value),4-Math.max(1,this.room?.players.length ?? 1)); break;
       case 'difficulty': this.settings.config.difficulty = value as Settings['config']['difficulty']; break;
       case 'targetScore': this.settings.config.targetScore = Number(value); break;
@@ -183,13 +185,14 @@ export class UIManager implements IUIManager {
     if (s.phase === 'PARTY_BOX') paintPicks(this.screen, view);
     const timer = this.screen.querySelector('.timer b');
     const left = Math.ceil(s.timeLeft ?? 0);
-    if (timer && timer.textContent !== String(left)) {
-      timer.textContent = String(left);
+    const display = s.resolvingShot ? '•••' : String(left);
+    if (timer && timer.textContent !== display) {
+      timer.textContent = display;
       timer.parentElement!.classList.toggle('urgent', left <= 5 || s.hurry);
     }
     const power = this.screen.querySelector('.power');
     if (power) {
-      const message = aimPower01 === null ? canShoot ? 'Можно бить' : 'Мяч в движении' : 'Сила · ' + Math.round(aimPower01 * 100) + '%';
+      const message = s.turnId && s.turnId!==view.localPlayerId ? 'Жди своего хода' : aimPower01 === null ? canShoot ? 'Можно бить' : 'Мяч в движении' : 'Сила · ' + Math.round(aimPower01 * 100) + '%';
       if (message !== power.textContent) power.textContent = message;
     }
   }

@@ -27,7 +27,7 @@ export function roundOutcome(entries: readonly RoundEntry[]): RoundOutcome {
   return entries.length > 1 && finished === entries.length ? 'too_easy' : 'partial';
 }
 
-export function scoreRound(entries: readonly RoundEntry[]): RoundScore {
+export function scoreRound(entries: readonly RoundEntry[], turbo=false): RoundScore {
   const outcome = roundOutcome(entries);
   const finishers = entries.filter((e) => e.finished);
   const fewest = Math.min(...finishers.map((e) => e.strokes));
@@ -51,8 +51,8 @@ export function scoreRound(entries: readonly RoundEntry[]): RoundScore {
         if (e.finishOrder === earliest) pay('first', SCORES.first);
         if (e.strokes === fewest) pay('sniper', SCORES.sniper);
       }
-      pay('trapKill', e.trapKills * SCORES.trapKill);
-      pay('ramKill', e.ramKills * SCORES.ramKill);
+      pay('trapKill', e.trapKills * SCORES.trapKill * (turbo ? 1.5 : 1));
+      pay('ramKill', e.ramKills * SCORES.ramKill * (turbo ? 1.5 : 1));
       pay('nearMiss', Math.min(e.nearMisses, 2) * SCORES.nearMiss);
     }
     segments[e.id] = list;

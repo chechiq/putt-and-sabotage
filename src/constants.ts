@@ -80,6 +80,8 @@ export const TIMERS = {
   partyBox: 12,
   build: 18,
   play: 50,
+  turn: 15,
+  rollLimit: 10,
   hurry: 15,
   score: 7,
   tiebreaker: 60,

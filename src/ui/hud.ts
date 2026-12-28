@@ -28,7 +28,7 @@ const itemIcon = (icons: UIIcons, card: NonNullable<PlayerState['card']>) =>
 export function liveKey(v: UIView) {
   const { match: s, localPlayerId, spectatingId, canShoot, placeError } = v;
   if (s.phase === 'PARTY_BOX' || s.phase === 'SCORE_PHASE' || s.phase === 'VICTORY') return s.phase + s.round;
-  return [s.phase, s.round, localPlayerId, spectatingId, canShoot, placeError, s.traps.length,
+  return [s.phase, s.round, s.turnId, s.resolvingShot, localPlayerId, spectatingId, canShoot, placeError, s.traps.length,
     ...s.players.map(p => [p.buildDone, p.strokes, p.hopAvailable, p.hasCoin, p.finished, p.retired].join(','))].join('|');
 }
 
@@ -127,7 +127,7 @@ function victory(s: MatchState, icons: UIIcons, guest: boolean) {
     <div class="ending">
       <div class="ui-interactive row awards">${(Object.keys(awards) as AwardId[]).map(k => s.awards[k] ?
         `<div class="panel"><small>${awards[k]}</small><b>${name(s,s.awards[k])}</b></div>` : '').join('')}</div>
-      <div class="ui-interactive row finale">${guest ? '<strong>Ждём реванша от ведущего</strong>' : button('rematch','Реванш (чистая трасса)','large yellow')}
+      <div class="ui-interactive row finale">${guest ? '<strong>Ждём реванша от ведущего</strong>' : button('rematch','Реванш (чистая трасса)','large yellow') + button('chaos','Продолжить хаос!','large cyan')}
         ${button('to_lobby','В лобби','large')}</div>
     </div>`;
 }
@@ -142,6 +142,7 @@ export function hud(v: UIView, icons: UIIcons, guest: boolean) {
       <div class="panel">Раунд ${s.round}</div>
     </div>
     <div class="ui-interactive row timing">
+      ${s.turnId ? '<div class="panel">'+(v.localPlayerId===s.turnId?'Твой ход':'Ход · '+name(s,s.turnId))+'</div>' : ''}
       <div class="timer panel">${icon('clock')}<b></b></div>
     </div>`;
 }

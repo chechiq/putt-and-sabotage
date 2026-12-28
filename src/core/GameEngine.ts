@@ -35,19 +35,25 @@ export class GameEngine {
 
   get state(): MatchState { return this.rules.state; }
 
+  private loadWorld(config: MatchConfig) {
+    this.physics.loadCourse(COURSES[config.courseId]);
+    this.physics.setHopEnabled(config.hopEnabled);
+    this.physics.setBallCollisions(config.collisions);
+    this.physics.setTurbo(config.turbo);
+  }
+
   startMatch(config: MatchConfig, players: readonly PlayerProfile[]): void {
     const course = COURSES[config.courseId];
-    this.physics.loadCourse(course);
-    this.physics.setHopEnabled(config.hopEnabled);
+    this.loadWorld(config);
     this.tauntWait.clear();
     this.rules.startMatch(config, players, course);
   }
 
-  rematch(seed: number): void {
+  rematch(seed: number, keepTraps=false): void {
     // Reloading frees the old Rapier world.
-    this.physics.loadCourse(COURSES[this.state.config.courseId]);
+    this.loadWorld(this.state.config);
     this.tauntWait.clear();
-    this.rules.rematch(seed);
+    this.rules.rematch(seed,keepTraps);
   }
 
   toLobby(): void {
@@ -64,9 +70,7 @@ export class GameEngine {
     const newPhase = fresh || previous.phase !== state.phase || previous.round !== state.round;
     this.rules.loadState(state);
     if (fresh) {
-      const course = COURSES[state.config.courseId];
-      this.physics.loadCourse(course);
-      this.physics.setHopEnabled(state.config.hopEnabled);
+      this.loadWorld(state.config);
     }
     if (newPhase) this.enterPhase(state.phase);
     this.removeInactive();
@@ -78,6 +82,7 @@ export class GameEngine {
   act(action: PlayerAction): ActionResult {
     const { rules, physics } = this;
     const id = action.playerId;
+    if ((action.type==='hop' || action.type==='respawn') && this.state.turnId && this.state.turnId!==id) return REFUSED;
     switch (action.type) {
       case 'pick': return rules.pickCard(id, action.cardUid) ? OK : REFUSED;
       case 'place': {

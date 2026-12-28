@@ -101,7 +101,7 @@ export class Feedback {
             scene.playVfx({
               type: 'callout',
               position: { ...position, y: Math.max(0, position.y) },
-              text: credit.kind === 'trapKill' ? '+20 ЛОВУШКА!' : '+15 ТАРАН!',
+              text: credit.kind === 'trapKill' ? (m.config.turbo ? '+30 ЛОВУШКА!' : '+20 ЛОВУШКА!') : (m.config.turbo ? '+22,5 ТАРАН!' : '+15 ТАРАН!'),
               color: '#ffad4b',
             });
           break;
@@ -135,7 +135,7 @@ export class Feedback {
     this.lastSurface = surface;
     this.sound.setHurry(m.phase === 'PLAY_PHASE' && m.hurry, m.timeLeft ?? 0);
     const seconds = Math.ceil(m.timeLeft ?? 0);
-    if (this.previous !== seconds && seconds > 0 && seconds <= (m.hurry ? 5 : 3) && m.phase !== 'SCORE_PHASE')
+    if (this.previous !== seconds && !m.resolvingShot && seconds > 0 && seconds <= (m.hurry ? 5 : 3) && m.phase !== 'SCORE_PHASE')
       this.sound.play('countdown');
     this.previous = seconds;
     if (active) {
