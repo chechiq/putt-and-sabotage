@@ -31,7 +31,7 @@ function energy(kind: 'boost' | 'portal' | 'void', color: number) {
         float filaments = sin(r*74.-t*3.+cos(2.*a-t*3.));
         vec3 col = glow*(.88+.4*filaments)+vec3(.42,.12,.02)*pow(.5+.5*cos(3.*a+18.*r-t*5.),2.);
         float opacity = smoothstep(.23,.43,r)*(1.-smoothstep(.65,1.,r));`}
-        gl_FragColor=vec4(col,opacity);
+        gl_FragColor=vec4(col*1.52,opacity);
         #include <colorspace_fragment>
       }`,
     side: T.DoubleSide, transparent: kind !== 'boost', depthWrite: kind === 'boost',
@@ -345,7 +345,11 @@ function coin(root:T.Group) {
     token.ring(.28,.027,0xffdb44,0).rotateX(Math.PI/2).translate(0,0,side*.039);
     token.piece(relief(star(.204),.032,.012),0xffed75,0,0,side*.047);
   }
-  token.attach(root,paint(.2,.32),0,TRAPS.goldCoin.hoverHeight).name='coin';
+  const coin=token.attach(root,paint(.2,.32),0,TRAPS.goldCoin.hoverHeight);
+  coin.name='coin';
+  mesh(coin,relief(star(.075,4,.27),.01,.003),new T.MeshStandardMaterial({
+    color:ivory,emissive:0xffe691,emissiveIntensity:2.5
+  }),.19,.21,.065);
 }
 
 function bomb(root:T.Group, big:boolean) {
@@ -361,9 +365,70 @@ function bomb(root:T.Group, big:boolean) {
   shock.name='shock';
 }
 
+function timber(root:T.Group,wall:boolean,maps:ProceduralTextures){
+  const trim=new Sculpt();
+  const oak=new T.MeshStandardMaterial({map:maps.wood,color:wall?0xffab68:0xffdea8,roughness:.71});
+  if(wall){
+    for(let i=0;i<3;i++)mesh(root,rounded(1.95,.238,.417,.036),oak,0,.122+i*.244);
+    trim.box(1.95,.056,.44,ink,0,.752);
+    for(let i=-4;i<=4;i++)trim.box(.106,.011,.414,i%2?ivory:gold,i*.187,.778,0,.004).rotateY(.34);
+    for(const x of [-.89,.89]){
+      trim.box(.21,.78,.45,ink,x,.39);
+      for(const z of [-.222,.222])for(const y of [.14,.59])trim.orb(.043,steel,x,y,z);
+    }
+  }else{
+    for(let i=0;i<10;i++){
+      const x=-1.35+.3*i;
+      mesh(root,rounded(.296,.15,1.493,.018),oak,x,-.067);
+      for(const z of [-.6,.6])trim.cyl(.024,.012,ink,.01).translate(x,0,z);
+    }
+    for(const side of [-1,1]){
+      trim.box(2.98,.11,.09,0x874325,0,.025,side*.704);
+      trim.box(2.96,.14,.18,0x673318,0,-.17,side*.48);
+      for(const x of [-1.34,1.34])trim.box(.126,.28,.14,ink,x,-.065,side*.688);
+    }
+  }
+  trim.attach(root,paint(.44,.16));
+}
+
+function platform(root:T.Group){
+  const body=new Sculpt(), lights=new Sculpt();
+  body.box(2,.22,2,ink,0,-.124,0,.06);
+  body.box(1.96,.075,1.96,steel,0,-.037);
+  body.box(1.93,.035,1.44,0x125575,0,-.01);
+  for(const side of [-1,1]){
+    body.box(1.97,.086,.093,ink,0,.008,side*.898);
+    for(let i=-4;i<=4;i++)body.box(.094,.022,.12,gold,i*.2,.003,side*.79,.01).rotateY(.45);
+    for(const x of [-.85,.85])body.cyl(.094,.15,steel,-.165).rotateX(Math.PI/2).translate(x,-.16,side*.81);
+    for(const z of [-1,1])for(const x of [.28,.68]){
+      lights.box(.142,.017,.56,teal,side*x,.016,z*.2,.008).rotateY(-z*side*.66);
+    }
+  }
+  body.attach(root,paint(.39,.25));
+  lights.attach(root,new T.MeshStandardMaterial({color:ivory,emissive:0x11ffd8,emissiveIntensity:1.55}));
+}
+
+function hoverFrame(root:T.Group,id:TrapId){
+  const {w,d}=TRAP_SPECS[id].footprint;
+  const frame=new Sculpt();
+  const y=id==='wood_bridge'||id==='moving_platform'?-.23:0;
+  frame.box(w*.95,.105,d*.94,ink,0,y-.06);
+  for(const s of [-1,1]){
+    frame.box(w*.94,.115,.105,0x94502c,0,y-.152,s*d*.33);
+    frame.box(.095,.12,d*.87,steel,s*w*.31,y-.19);
+    for(const z of [-1,1])frame.orb(.043,gold,s*w*.31,y-.165,z*d*.434);
+  }
+  const support=frame.attach(root,paint(.5,.2));
+  support.name='hover-frame';
+  support.visible=false;
+}
+
 export function trapTemplate(id: TrapId, maps: ProceduralTextures, variant:boolean) {
   const root = new T.Group();
+  if(id!=='bomb')hoverFrame(root,id);
   switch(id) {
+    case 'wood_bridge': case 'wood_wall': timber(root,id==='wood_wall',maps); break;
+    case 'moving_platform': platform(root); break;
     case 'ramp': ramp(root,maps); break;
     case 'boost': case 'ice': pad(root,id); break;
     case 'glue': puddle(root); break;

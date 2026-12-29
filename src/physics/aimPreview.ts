@@ -29,7 +29,7 @@ function slowDown(v: Vec3, constant: number, damping: number): void {
   v.z *= k;
 }
 
-function groundNormal(terrain: Terrain, x: number, z: number, height: number): Vec3 {
+function groundNormal(terrain: Terrain, x: number, z: number, height: number, time: number): Vec3 {
   if (!terrain.hasSlopes) return { x: 0, y: 1, z: 0 };
   const e = 0.03;
   // One-sided differences against the void; a cliff is not a gradient.
@@ -39,8 +39,8 @@ function groundNormal(terrain: Terrain, x: number, z: number, height: number): V
     if (da !== null && db !== null) return (da + db) / (2 * e);
     return (da ?? db ?? 0) / e;
   };
-  const gx = gradient(terrain.groundHeight(x - e, z), terrain.groundHeight(x + e, z));
-  const gz = gradient(terrain.groundHeight(x, z - e), terrain.groundHeight(x, z + e));
+  const gx = gradient(terrain.groundHeight(x - e, z, time, height+CLIFF), terrain.groundHeight(x + e, z, time, height+CLIFF));
+  const gz = gradient(terrain.groundHeight(x, z - e, time, height+CLIFF), terrain.groundHeight(x, z + e, time, height+CLIFF));
   const k = 1 / Math.hypot(gx, 1, gz);
   return { x: -gx * k, y: k, z: -gz * k };
 }
@@ -75,9 +75,9 @@ export function previewShot(
   let grounded = false;
   let normal: Vec3 = { x: 0, y: 1, z: 0 };
 
-  const startHeight = terrain.groundHeight(p.x, p.z);
+  const startHeight = terrain.groundHeight(p.x, p.z, startTime, p.y);
   if (startHeight !== null) {
-    normal = groundNormal(terrain, p.x, p.z, startHeight);
+    normal = groundNormal(terrain, p.x, p.z, startHeight, startTime);
     grounded = p.y - BALL.radius / normal.y - startHeight < GROUND_TOLERANCE + BALL.groundProbe;
   }
   if (grounded) {
@@ -89,6 +89,7 @@ export function previewShot(
   const bounce = (): void => {
     if (!drawing) return;
     points.push({ ...p });
+    (result.bounces ??= []).push(points[points.length - 1]);
     sinceLastPoint = 0;
     bounces++;
     if (bounces > maxBounces) drawing = false;
@@ -193,21 +194,25 @@ export function previewShot(
     p.y += v.y * DT;
     p.z += v.z * DT;
 
-    let height = terrain.groundHeight(p.x, p.z);
+    // Sample the platform where it will be on contact. A clear overpass is
+    // not ground, but the front of a deck that clips the ball is a wall.
+    const instant = startTime + time + DT;
+    const ceiling = Math.max(old.y,p.y) + BALL.radius + .24;
+    let height = terrain.groundHeight(p.x, p.z, instant, ceiling);
     if (height !== null && height - (p.y - BALL.radius) > CLIFF + Math.abs(v.y) * DT) {
       // The high side of a ramp, or the course seen from below.
-      const blockedX = (terrain.groundHeight(p.x, old.z) ?? -Infinity) > old.y - BALL.radius + CLIFF;
-      const blockedZ = (terrain.groundHeight(old.x, p.z) ?? -Infinity) > old.y - BALL.radius + CLIFF;
+      const blockedX = (terrain.groundHeight(p.x, old.z, instant, ceiling) ?? -Infinity) > old.y - BALL.radius + CLIFF;
+      const blockedZ = (terrain.groundHeight(old.x, p.z, instant, ceiling) ?? -Infinity) > old.y - BALL.radius + CLIFF;
       if (blockedX) v.x *= -MATERIALS.trapSolid.restitution;
       if (blockedZ) v.z *= -MATERIALS.trapSolid.restitution;
       u = { ...v };
       Object.assign(p, old);
-      height = terrain.groundHeight(p.x, p.z);
+      height = terrain.groundHeight(p.x, p.z, instant, ceiling);
       bounce();
     }
     grounded = false;
     if (height !== null) {
-      normal = groundNormal(terrain, p.x, p.z, height);
+      normal = groundNormal(terrain, p.x, p.z, height, instant);
       const rest = height + BALL.radius / normal.y;
       if (p.y <= rest + 1e-4) {
         p.y = rest;
@@ -295,7 +300,7 @@ export function portalExit(terrain: Terrain, exit: TrapFrame): Vec3 {
   };
   while (offset > 0 && blocked(offset)) offset = Math.max(0, offset - 0.05);
   const target = at(offset);
-  const height = terrain.groundHeight(target.x, target.z);
+  const height = terrain.groundHeight(target.x, target.z, undefined, y);
   if (height !== null) target.y = Math.max(target.y, height + BALL.radius);
   return target;
 }

@@ -1,3 +1,4 @@
+import {structureHeight} from '../core/BuildGrid';
 /** Rapier-backed simulation of one course. Fixed step, deterministic for equal inputs, no rendering. */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { BALL, CUP, HOP, MATERIALS, NEAR_MISS, PHYSICS, SHOT, TIMERS, TRAPS } from '../constants';
@@ -14,9 +15,13 @@ import { cannonShotCount, pistonPunching, trapMotion } from '../traps/motion';
 import { bouncePuck, PuckPool } from '../traps/pucks';
 import { portalExit, previewShot } from './aimPreview';
 import {
-  ballDesc, cupFloorDesc, cupRimDescs, GROUPS, groundDesc, trapSolidDescs, wallDesc, windmillBladeDescs, windmillRotation, yawQuat,
+  ballDesc, cupFloorDesc, cupRimDescs, GROUPS, groundDesc, platformDesc, trapSolidDescs, wallDesc, windmillBladeDescs, windmillRotation, yawQuat,
 } from './colliders';
 import { obstacleContact, Terrain, type Obstacle } from './Terrain';
+
+function platformPosition(trap:TrapFrame,time:number){
+  return fromTrapSpace(trap,{x:trapMotion('moving_platform',time).offset,y:0,z:0});
+}
 
 const SUB_DT = PHYSICS.step / PHYSICS.substeps;
 const R = BALL.radius;
@@ -145,6 +150,7 @@ export class PhysicsWorld implements IPhysicsWorld {
   private trapColliders: RAPIER.Collider[] = [];
   private windmills: MovingTrap[] = [];
   private saws: MovingTrap[] = [];
+  private platforms: MovingTrap[] = [];
   private pistons: MovingTrap[] = [];
   private coins: Coin[] = [];
   private readonly pucks = new PuckPool();
@@ -187,17 +193,27 @@ export class PhysicsWorld implements IPhysicsWorld {
       this.infos.delete(collider.handle);
       world.removeCollider(collider, false);
     }
-    for (const mill of [...this.windmills, ...this.saws, ...this.pistons]) {
+    for (const mill of [...this.windmills, ...this.saws, ...this.pistons, ...this.platforms]) {
       for (let i = 0; i < mill.body.numColliders(); i++) this.infos.delete(mill.body.collider(i).handle);
       world.removeRigidBody(mill.body);
     }
     this.trapColliders = [];
     this.windmills = [];
     this.saws = [];
+    this.platforms = [];
     this.pistons = [];
     const terrain = new Terrain(old.course, traps);
     this.terrain = terrain;
+    terrain.time=this.time;
     for (const trap of terrain.traps) {
+      if(trap.state.trapId==='moving_platform'){
+        const p=platformPosition(trap,this.time);
+        const body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(p.x,p.y,p.z).setRotation(yawQuat(yawOf(trap.state.rot))));
+        this.infos.set(world.createCollider(platformDesc(),body).handle,{kind:'ground'});
+        this.platforms.push({body,trap});
+        continue;
+      }
       if (trap.state.trapId === 'piston') {
         const p = glovePosition(trap, this.time);
         const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
@@ -306,7 +322,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.w = zero();
     ball.spawn = copy(position);
     ball.body.setTranslation(position, true);
-    const height = terrain.course.getSurfaceHeightAt(position.x, position.z);
+    const height = terrain.groundHeight(position.x,position.z,this.time,position.y);
     ball.grounded = height !== null && Math.abs(position.y - R - height) < BALL.groundProbe;
     ball.normal = { x: 0, y: 1, z: 0 };
     ball.asleep = ball.grounded;
@@ -372,6 +388,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     const shotsBefore = cannonShotCount(this.time);
     this.time += SUB_DT;
     this.clock += SUB_DT;
+    terrain.time=this.time;
 
     for (const ball of this.balls.values()) if (ball.mode === 'active') this.applyForces(ball, terrain);
     for (const { trap, body } of this.windmills) {
@@ -379,6 +396,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     }
     for (const { trap, body } of this.saws) body.setNextKinematicTranslation(bladePosition(trap, this.time));
     for (const { trap, body } of this.pistons) body.setNextKinematicTranslation(glovePosition(trap, this.time));
+    for(const {body,trap} of this.platforms)body.setNextKinematicTranslation(platformPosition(trap,this.time));
     world.step(queue);
 
     for (const ball of this.balls.values()) if (ball.mode === 'active') this.readBody(ball, world);
@@ -456,6 +474,18 @@ export class PhysicsWorld implements IPhysicsWorld {
         // Wind and gravity wells must be able to build up speed; a ball pinned to a wall stays slow by itself.
         ball.v = zero();
         ball.w = zero();
+      }
+    }
+    // A resting ball rides with the high-grip belt. Moving balls still roll and
+    // collide normally, including the instant they leave the leading edge.
+    if(ball.grounded)for(const {trap,body} of this.platforms){
+      const h=structureHeight(trap.state,ball.p.x,ball.p.z,this.time-SUB_DT);
+      if(h===null||Math.abs(ball.p.y-R-h)>BALL.groundProbe)continue;
+      const next=platformPosition(trap,this.time), prev=body.translation();
+      const vx=(next.x-prev.x)/SUB_DT,vz=(next.z-prev.z)/SUB_DT;
+      const old=body.linvel();
+      if(ball.asleep || Math.hypot(ball.v.x-old.x,ball.v.z-old.z)<.25){
+        ball.v.x=vx; ball.v.z=vz; ball.w=zero();
       }
     }
     ball.before = copy(ball.v);
@@ -669,7 +699,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     for (const trap of terrain.traps) {
       switch (trap.state.trapId) {
         case 'spring_pad':
-          if (ball.grounded && inFlatZone(trap, ball.p) && this.touch(ball, trap, TRAPS.spring_pad.cooldown)) {
+          if ((ball.grounded || (trap.state.floating && ball.v.y<=0)) && inFlatZone(trap, ball.p) && this.touch(ball, trap, TRAPS.spring_pad.cooldown)) {
             ball.v = springVelocity(trap, ball.v);
             ball.grounded = false;
             ball.asleep = false;
@@ -1003,7 +1033,7 @@ export class PhysicsWorld implements IPhysicsWorld {
 
   private ballState(ball: Ball): BallState {
     const onSurface = ball.grounded && ball.mode === 'active';
-    const base = onSurface ? this.course?.getBaseSurfaceAt(ball.p.x, ball.p.z) ?? null : null;
+    const base = onSurface ? this.terrain?.surfaceTypeAt(ball.p.x,ball.p.z,ball.p.y) ?? null : null;
     return {
       playerId: ball.id,
       teleportSeq: ball.teleportSeq,
@@ -1065,6 +1095,8 @@ export class PhysicsWorld implements IPhysicsWorld {
 
   setRoundTime(time: number): void {
     this.time = time;
+    if(this.terrain)this.terrain.time=time;
+    for(const {trap,body} of this.platforms) body.setTranslation(platformPosition(trap,time),true);
     for (const { trap, body } of this.saws) body.setTranslation(bladePosition(trap, time), true);
     for (const { trap, body } of this.pistons) body.setTranslation(glovePosition(trap, time), true);
     // A jump is not motion: teleport the blades instead of sweeping them through the balls.
@@ -1087,6 +1119,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     this.trapColliders = [];
     this.windmills = [];
     this.saws = [];
+    this.platforms = [];
     this.pistons = [];
     this.coins = [];
     this.pucks.clear();

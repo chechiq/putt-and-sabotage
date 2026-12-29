@@ -7,6 +7,10 @@ const FAN_BLADE_SPEED = 16;
 
 export function trapMotion(trapId: TrapId, roundTime: number): TrapMotion {
   switch (trapId) {
+    case 'moving_platform': {
+      const { travel, period } = TRAPS.moving_platform;
+      return {angle:0, offset:travel * Math.sin(roundTime * 2 * Math.PI / period), telegraph:0};
+    }
     case 'windmill': return { angle: roundTime * TRAPS.windmill.angularSpeed, offset: 0, telegraph: 0 };
     case 'saw': return { angle: roundTime * TRAPS.saw.spin, offset: sawOffset(roundTime), telegraph: 0 };
     case 'fan': return { angle: roundTime * FAN_BLADE_SPEED, offset: 0, telegraph: 0 };

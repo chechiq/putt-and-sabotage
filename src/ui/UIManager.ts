@@ -2,9 +2,14 @@ import type { CourseId, GameEvent, IUIManager, LobbyView, MatchState, Quality, S
 import { NET, TRAP_SPECS } from '../constants';
 import { lobby, modal, type Dialog } from './lobby';
 import { hud, liveKey, paintPicks } from './hud';
+import { PartyRace } from './PartyRace';
+import type { PartyCursor } from '../net/Protocol';
 import './styles.css';
 
 export class UIManager implements IUIManager {
+  onCursor?: (cursor: PartyCursor) => void;
+  private race?: PartyRace;
+  partyCursor(cursor: PartyCursor) { this.race?.remote(cursor); }
   private root = document.createElement('div');
   private screen = document.createElement('div');
   private overlay = document.createElement('div');
@@ -79,6 +84,7 @@ export class UIManager implements IUIManager {
   onIntent(handler: (intent: UIIntent) => void) { this.handler = handler; }
 
   showLobby(view: LobbyView) {
+    this.race = undefined;
     if (this.root.dataset.phase !== 'LOBBY') {
       this.open();
       this.banner.hidden = true;
@@ -187,9 +193,13 @@ export class UIManager implements IUIManager {
       this.lastKey = key;
       const expanded = this.screen.querySelector<HTMLDetailsElement>('.taunts')?.open;
       this.screen.innerHTML = hud(view, this.icons, s.config.mode === 'online' && !this.room?.isHost);
+      this.race = s.phase === 'PARTY_BOX' ? new PartyRace(this.screen, view, c => this.onCursor?.(c)) : undefined;
       if (expanded) this.screen.querySelector('.taunts')?.setAttribute('open','');
     }
-    if (s.phase === 'PARTY_BOX') paintPicks(this.screen, view);
+    if (this.race) {
+      paintPicks(this.screen, view);
+      this.race.update(s);
+    }
     const timer = this.screen.querySelector('.timer b');
     const left = Math.ceil(s.timeLeft ?? 0);
     const display = s.resolvingShot ? '•••' : String(left);
@@ -221,6 +231,7 @@ export class UIManager implements IUIManager {
   }
 
   handleGameEvent(event: GameEvent, match: MatchState) {
+    if (event.type === 'card_taken') this.race?.snatch(this.root, event.card.uid, event.playerId);
     if(event.type==='kill_credit') {
       const label=event.kind==='ramKill' ? 'Таран' : event.trapId ? TRAP_SPECS[event.trapId].name : 'Ловушка';
       this.feedEntry(match,event.playerId,' ['+label+'] ✕ ',event.victimId);

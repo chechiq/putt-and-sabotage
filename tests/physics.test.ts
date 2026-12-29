@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALL, CUP, MATERIALS, PHYSICS, SHOT, TIMERS, TRAPS } from '../src/constants';
 import { COURSES } from '../src/core/CourseDefinitions';
-import { footprintCenter } from '../src/core/shared';
+import { cellFromPoint, footprintCenter, rotatedFootprint } from '../src/core/shared';
 import { ballDesc, cupFloorDesc } from '../src/physics/colliders';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
 import { trapMotion } from '../src/traps/motion';
@@ -24,7 +24,10 @@ async function createWorld(courseId: CourseId = 'meadow', traps: TrapState[] = [
 }
 
 function trap(trapId: TrapId, cx: number, cz: number, rot: RotStep = 0, extra: Partial<TrapState> = {}): TrapState {
-  const cell: Cell = { cx, cz };
+  // Legacy scenarios specify the lower corner in metres. Keep every world-space
+  // shot and obstacle exactly where it was before the half-grid migration.
+  const extent = rotatedFootprint(trapId,rot);
+  const cell: Cell = cellFromPoint(trapId,{x:cx+extent.x/2,z:cz+extent.z/2},rot);
   const centre = footprintCenter(trapId, cell, rot);
   return {
     uid: `${trapId}-${cx}-${cz}`, trapId, ownerId: 'owner', cell, rot,
@@ -291,6 +294,29 @@ describe('courses', () => {
 });
 
 describe('traps', () => {
+  it('carries a resting ball on the kinematic deck over a gap, then removes the collider',async()=>{
+    const world=await createWorld('fork',[trap('moving_platform',-1,-1)]);
+    world.addBall('a',at(0,0));
+    for(let i=0;i<60;i++)world.stepFixed();
+    expect(ballOf(world).position.x).toBeCloseTo(2.2,1);
+    expect(ballOf(world).grounded).toBe(true);
+    expect(world.getSurfaceHeightAt(2,0)).toBe(0);
+    expect(world.getSurfaceHeightAt(0,0)).toBeNull();
+    world.setRoundTime(3);
+    expect(world.getSurfaceHeightAt(-2,0)).toBe(0);
+    world.setTraps([]);
+    expect(world.getSurfaceHeightAt(-2,0)).toBeNull();
+  });
+  it('lands on a raised bridge and rebounds off the wall on top', async()=>{
+    const bridge=trap('wood_bridge',-1.5,-.75,0,{position:{x:0,y:1,z:0}});
+    const wall=trap('wood_wall',0,0,2,{position:{x:1,y:1,z:0}});
+    const world=await createWorld('fork',[bridge,wall]);
+    launch(world,at(-1,0,1.05),vel(5,0));
+    const events=Array.from({length:28},()=>world.stepFixed()).flat();
+    expect(events.some(e=>e.type==='wall_hit')).toBe(true);
+    expect(ballOf(world).velocity.x).toBeLessThan(0);
+    expect(ballOf(world).surface).toBe('wood');
+  });
   it('ramp throws the ball into the air', async () => {
     const world = await createWorld('meadow', [trap('ramp', -8, 0)]);
     launch(world, at(-9, 0.5), vel(12, 0));

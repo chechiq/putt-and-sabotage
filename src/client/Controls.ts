@@ -1,9 +1,9 @@
 import type { SceneManager } from '../render/SceneManager';
 import type { GameEngine } from '../core/GameEngine';
 import type { GhostView, PlayerAction, PlaceError, RotStep, TauntId, Vec3 } from '../types';
-import { BUILD_INPUT, SHOT, TRAPS } from '../constants';
+import { BUILD_INPUT, ELEVATION, GRID_STEP, SHOT, TRAPS } from '../constants';
 import { cellFromPoint, clamp, nextRotation } from '../core/shared';
-import { bombTargets, trapPosition } from '../core/BuildGrid';
+import { bombTargets, placementPose, trapPosition } from '../core/BuildGrid';
 
 type Pointer = { x: number; y: number };
 const xy = (e: PointerEvent): Pointer => ({ x: e.clientX, y: e.clientY });
@@ -29,6 +29,7 @@ export class Controls {
   private cursor: Pointer = { x: innerWidth / 2, y: innerHeight / 2 };
   private drag: Pointer | null = null;
   private orbitStart: (Pointer & { time: number; moved: boolean }) | null = null;
+  elevation = 0;
   private rot: RotStep = 0;
   private overhead = false;
   private nextGhost = 0;
@@ -98,10 +99,12 @@ export class Controls {
         }
         if (this.drag && e.button === 0) {
           const shot = this.shot();
-          this.cancelShot();
           const overUI = document.elementFromPoint(e.clientX, e.clientY)?.closest('.ui-interactive');
-          if (shot && !overUI && engine.canShoot(this.local()))
+          if (shot && !overUI && engine.canShoot(this.local())) {
+            scene.strike();
             action({ type: 'shoot', playerId: this.local(), dir: shot.dir, speed: shot.speed });
+          }
+          this.cancelShot();
         }
         const o = this.orbitStart;
         if (o && e.button === 2 && !o.moved && performance.now() - o.time < BUILD_INPUT.rotateClickMs) this.rotate();
@@ -114,7 +117,8 @@ export class Controls {
       'wheel',
       (e) => {
         e.preventDefault();
-        scene.zoom(e.deltaY);
+        if (engine.state.phase==='BUILD_PHASE' && e.shiftKey) this.lift(-Math.sign(e.deltaY));
+        else scene.zoom(e.deltaY);
       },
       { ...options, passive: false },
     );
@@ -137,6 +141,7 @@ export class Controls {
         if (e.code === 'Escape') this.cancelShot();
         if (phase === 'BUILD_PHASE') {
           if (e.code === 'KeyR') this.rotate();
+          if (e.code==='KeyQ'||e.code==='KeyE') this.lift(e.code==='KeyE'?1:-1);
           return;
         }
         if (e.code === 'Tab') this.overhead = !this.overhead;
@@ -171,6 +176,10 @@ export class Controls {
     const b = this.scene.pickPlane(this.cursor.x, this.cursor.y, origin.y);
     const shot = a && b && pullBack(a, b);
     return shot ? { ...shot, origin } : null;
+  }
+  private lift(step:number){
+    this.elevation=clamp(this.elevation+step*GRID_STEP,ELEVATION.min,ELEVATION.max);
+    this.nextGhost=0;
   }
   private rotate() {
     const p = this.engine.state.players.find((p) => p.id === this.local());
@@ -211,24 +220,28 @@ export class Controls {
       return;
     }
     const cell = cellFromPoint(trapId, pos, rot);
-    const result = engine.rules.validatePlacement({ playerId, cell, rot });
+    const course=engine.physics.course!;
+    const height=trapPosition(course,trapId,cell,rot,m.traps,this.elevation).y;
+    const {tilt,floating}=placementPose(course,m.traps,trapId,cell,rot,height);
+    const result = engine.rules.validatePlacement({playerId,cell,rot,y:height});
     this.placeError = result.ok ? null : result.error;
     this.hover = {
       playerId,
       trapId,
       cell,
       rot,
+      y:height, tilt, floating, elevation:this.elevation,
       color: player.color,
       valid: result.ok,
       portalRole: portalRole(m.traps, playerId, trapId),
     };
     if (click && result.ok) this.action({
       type: 'place', playerId, cell, rot, trapId, portalRole: this.hover.portalRole,
-      y: trapPosition(engine.physics.course!, trapId, cell, rot).y,
+      y: height,
     });
     else if (performance.now() > this.nextGhost) {
       this.nextGhost = performance.now() + 100;
-      this.action({ type: 'ghost', playerId, trapId, cell, rot });
+      this.action({ type: 'ghost', playerId, trapId, cell, rot, elevation:this.elevation });
     }
   }
   spectate(step: number) {
@@ -247,6 +260,7 @@ export class Controls {
       this.cancel();
       this.spectatingId = null;
       this.rot = 0;
+      this.elevation = 0;
       this.overhead = false;
       this.hover = null;
       this.placeError = null;
@@ -287,7 +301,7 @@ export class Controls {
       );
     } else
       scene.setCameraMode(
-        phase === 'VICTORY' ? 'victory' : phase === 'PARTY_BOX' ? 'party' : phase === 'SCORE_PHASE' ? 'build' : 'lobby',
+        phase === 'VICTORY' ? 'victory' : phase === 'PARTY_BOX' ? 'party' : phase === 'SCORE_PHASE' ? 'score' : 'lobby',
       );
   }
   dispose() {

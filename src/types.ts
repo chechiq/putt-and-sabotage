@@ -6,9 +6,9 @@ import type { Object3D } from 'three';
 export interface Vec2 { x: number; z: number }
 export interface Vec3 { x: number; y: number; z: number }
 export interface Quat { x: number; y: number; z: number; w: number }
-/** Cell (cx, cz) covers [cx, cx+1] x [cz, cz+1] in world metres. */
+/** Integer half-metre coordinates of the footprint centre. */
 export interface Cell { cx: number; cz: number }
-/** Rotation around +Y in 45 degree steps. Only 0, 2, 4, 6 are valid for 2x1 and 2x2 objects. */
+/** Rotation around +Y in 45 degree steps. */
 export type RotStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface Rng {
@@ -33,6 +33,7 @@ export type SurfaceType = 'grass' | 'wood' | 'ice' | 'glue';
 // ---------------------------------------------------------------- traps
 
 export type TrapId =
+  | 'wood_bridge' | 'wood_wall' | 'moving_platform'
   | 'ramp' | 'boost' | 'ice' | 'glue' | 'bumper' | 'fan' | 'windmill'
   | 'saw' | 'cannon' | 'portal' | 'blackhole' | 'gold_coin' | 'bomb'
   | 'spring_pad' | 'piston' | 'spike_trap';
@@ -78,7 +79,8 @@ export interface TrapState {
   uid: string;
   trapId: TrapId;
   ownerId: PlayerId;
-  /** Min corner of the rotated footprint. */
+  tilt?: Quat;
+  floating?: boolean;
   cell: Cell;
   rot: RotStep;
   /** Footprint centre at surface height. */
@@ -170,6 +172,7 @@ export interface BallState {
 export interface PuckState { id: number; position: Vec3; velocity: Vec3; ownerId: PlayerId }
 
 export interface AimPreview {
+  bounces?: Vec3[];
   points: Vec3[];
   estimatedStop: Vec3;
   hitsHazard: boolean;
@@ -305,7 +308,7 @@ export interface MatchStats {
 export interface PartyCard { uid: string; trapId: TrapId; superBomb: boolean; takenBy: PlayerId | null }
 
 export type ScoreReason =
-  | 'goal' | 'holeInOne' | 'comeback' | 'coin' | 'first' | 'sniper' | 'trapKill' | 'ramKill' | 'nearMiss';
+  | 'only' | 'goal' | 'holeInOne' | 'comeback' | 'coin' | 'first' | 'sniper' | 'trapKill' | 'ramKill' | 'nearMiss';
 export interface ScoreSegment { reason: ScoreReason; points: number }
 export type RoundOutcome = 'too_easy' | 'impassable' | 'partial';
 export interface RoundResult {
@@ -410,6 +413,10 @@ export interface RenderFrame {
 }
 
 export interface GhostView {
+  tilt?: Quat;
+  y?: number;
+  elevation?: number;
+  floating?: boolean;
   playerId: PlayerId;
   trapId: TrapId;
   cell: Cell;
@@ -466,7 +473,7 @@ export interface IAssetFactory {
   dispose(): void;
 }
 
-export type CameraMode = 'play' | 'build' | 'spectator' | 'overhead' | 'tiebreaker' | 'victory' | 'lobby' | 'party';
+export type CameraMode = 'score' | 'play' | 'build' | 'spectator' | 'overhead' | 'tiebreaker' | 'victory' | 'lobby' | 'party';
 
 export type VfxEvent =
   | { type: 'goal'; position: Vec3; color: string }
@@ -539,7 +546,7 @@ export interface ISoundEngine {
 
 export type PlayerAction =
   | { type: 'pick'; playerId: PlayerId; cardUid: string }
-  | { type: 'ghost'; playerId: PlayerId; trapId: TrapId; cell: Cell; rot: RotStep }
+  | { type: 'ghost'; elevation?: number; playerId: PlayerId; trapId: TrapId; cell: Cell; rot: RotStep }
   | ({ type: 'place' } & PlaceRequest)
   | { type: 'detonate'; playerId: PlayerId; trapUid: string }
   | { type: 'shoot'; playerId: PlayerId; dir: Vec2; speed: number }
@@ -642,6 +649,7 @@ export type UIIntent =
   | { type: 'to_lobby' };
 
 export interface UIView {
+  elevation?: number;
   match: MatchState;
   localPlayerId: PlayerId | null;
   spectatingId: PlayerId | null;

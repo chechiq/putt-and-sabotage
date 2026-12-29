@@ -4,10 +4,11 @@ import type {
   GuestPacket, HostPacket, INetworkManager, MatchConfig, NetError, NetHandlers, NetPacket, NetSettings,
   PlaceError, PlayerAction, PlayerProfile, Snapshot,
 } from '../types';
-import { cleanProfile, SnapshotBuffer, validAction } from './Protocol';
+import { cleanProfile, SnapshotBuffer, validAction, validCursor, type PartyCursor } from './Protocol';
 
 const CONTROL = 'putt-control';
 const STREAM = 'putt-stream';
+const CURSOR_INTERVAL = 1000 / 15;
 const messages: Record<NetError,string> = {
   timeout:'Не удалось подключиться за 12 секунд. Проверьте сеть. При строгом NAT укажите TURN в настройках.',
   not_found:'Комната не найдена. Проверьте код приглашения.',
@@ -18,6 +19,7 @@ const messages: Record<NetError,string> = {
   host_left:'Связь с ведущим прервалась.',
 };
 interface Link {
+  nextCursor?: number;
   control?: DataConnection;
   stream?: DataConnection;
   id?: string;
@@ -39,7 +41,7 @@ function options(settings: NetSettings): PeerOptions {
   });
   return result;
 }
-function send(channel: DataConnection|undefined, packet: NetPacket): void {
+function send(channel: DataConnection|undefined, packet: NetPacket | PartyCursor): void {
   if (!channel?.open) return;
   try {
     channel.send(packet)?.catch(()=>channel.close());
@@ -47,6 +49,10 @@ function send(channel: DataConnection|undefined, packet: NetPacket): void {
 }
 
 export class NetworkManager implements INetworkManager {
+  onCursor?: (cursor: PartyCursor) => void;
+  private nextCursor = 0;
+  private pendingCursor?: PartyCursor;
+  private cursorTimer?: ReturnType<typeof setTimeout>;
   role: INetworkManager['role'] = 'offline';
   localPlayerId: string|null = null;
   roomCode: string|null = null;
@@ -179,6 +185,10 @@ export class NetworkManager implements INetworkManager {
     }
     stream.on('data',data=>{
       if (this.host!==link || this.waiting) return;
+      if (validCursor(data)) {
+        this.onCursor?.(data);
+        return;
+      }
       const frame=data as Snapshot;
       if (this.buffer.push(frame,performance.now())) this.handlers?.onSnapshot(frame);
     });
@@ -209,7 +219,20 @@ export class NetworkManager implements INetworkManager {
     conn.on('error',()=>this.drop(key,link));
     conn.on('close',()=>this.drop(key,link));
     conn.on('open',()=>this.admit(link));
-    if (channel==='stream') return;
+    if (channel==='stream') {
+      conn.on('data', data => {
+        if (!this.playing || !link.id || this.links.get(key)!==link || !validCursor(data, link.id)) return;
+        const now = performance.now();
+        // Allow one packet of jitter, but cap the relay rate per connection.
+        if (now < (link.nextCursor ?? 0) - CURSOR_INTERVAL) return;
+        link.nextCursor = Math.max(now, link.nextCursor ?? 0) + CURSOR_INTERVAL;
+        const { playerId, round, nx, ny } = data;
+        const cursor: PartyCursor = { type: 'cursor', playerId, round, nx, ny };
+        this.onCursor?.(cursor);
+        this.relayCursor(cursor);
+      });
+      return;
+    }
     conn.on('data',data=>{
       if (this.links.get(key)!==link || !data) return;
       const packet=data as GuestPacket;
@@ -268,6 +291,31 @@ export class NetworkManager implements INetworkManager {
   broadcast(packet: HostPacket): void {
     for (const link of this.links.values()) if (link.id) send(link.control,packet);
   }
+  private relayCursor(cursor: PartyCursor): void {
+    for (const link of this.links.values()) {
+      if (link.id && link.id !== cursor.playerId && link.stream?.open && link.stream.dataChannel.bufferedAmount < 32768)
+        send(link.stream, cursor);
+    }
+  }
+  // Keep the last movement, including when a pointer stops between ticks.
+  sendCursor(cursor: PartyCursor): void {
+    if (this.role === 'offline' || cursor.playerId !== this.localPlayerId) return;
+    this.pendingCursor = cursor;
+    if (this.cursorTimer !== undefined) return;
+    const flush = () => {
+      this.cursorTimer = undefined;
+      const current = this.pendingCursor;
+      if (!current) return;
+      this.pendingCursor = undefined;
+      this.nextCursor = performance.now() + CURSOR_INTERVAL;
+      if (this.role === 'host') this.relayCursor(current);
+      else if (this.host?.stream?.open && this.host.stream.dataChannel.bufferedAmount < 32768)
+        send(this.host.stream, current);
+    };
+    const wait = this.nextCursor - performance.now();
+    if (wait > 0) this.cursorTimer = setTimeout(flush, Math.ceil(wait));
+    else flush();
+  }
   sendSnapshot(snapshot: Snapshot): void {
     const now=performance.now(), step=1000/NET.snapshotHz;
     if (now<this.nextSnapshot) return;
@@ -287,6 +335,9 @@ export class NetworkManager implements INetworkManager {
   sampleRemote(now: number): Snapshot|null { return this.buffer.sample(now); }
 
   leave(): void {
+    clearTimeout(this.cursorTimer);
+    this.cursorTimer = this.pendingCursor = undefined;
+    this.nextCursor = 0;
     clearTimeout(this.timeout);
     clearTimeout(this.reconnect);
     this.waiting?.reject(new Error('Подключение отменено.'));

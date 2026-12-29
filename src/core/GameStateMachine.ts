@@ -1,3 +1,4 @@
+import { ELEVATION, GRID_STEP } from '../constants';
 /** Match rules: phases, party box, building, strokes, credits, results. No rendering, no physics. */
 import { DEFAULT_OPTIONS, NEAR_MISS, RULES, TIMERS, TRAPS } from '../constants';
 import type {
@@ -5,7 +6,7 @@ import type {
   Phase, PhysicsEvent, PlaceError, PlaceRequest, PlaceResult, PlayerId, PlayerProfile, PlayerState, RotStep,
   TrapState,
 } from '../types';
-import { autoPortalExit, bombTargets, placementError, trapPosition } from './BuildGrid';
+import { autoPortalExit, bombTargets, placementError, placementPose, trapPosition } from './BuildGrid';
 import { COURSES } from './CourseDefinitions';
 import { dealCards } from './PartyBox';
 import { attributeDeath, computeAwards, isComebackEligible, rankPlayers, scoreRound } from './Scoring';
@@ -74,9 +75,9 @@ export class GameStateMachine implements IGameStateMachine {
     for (const trapId of ['bumper','spring_pad'] as const) {
       const anchor=anchors.length ? rng.pick(anchors) : course.cup;
       const cells=[];
-      for(let cx=course.bounds.minX;cx<course.bounds.maxX;cx++)
-        for(let cz=course.bounds.minZ;cz<course.bounds.maxZ;cz++)
-          cells.push({cx,cz,d:Math.hypot(cx+.5-anchor.x,cz+.5-anchor.z)+rng.next()*3});
+      for(let cx=course.bounds.minX/GRID_STEP;cx<course.bounds.maxX/GRID_STEP;cx++)
+        for(let cz=course.bounds.minZ/GRID_STEP;cz<course.bounds.maxZ/GRID_STEP;cz++)
+          if(course.getSurfaceHeightAt(cx*GRID_STEP,cz*GRID_STEP)!==null) cells.push({cx,cz,d:Math.hypot(cx*GRID_STEP-anchor.x,cz*GRID_STEP-anchor.z)+rng.next()*3});
       const cell=cells.sort((a,b)=>a.d-b.d).find(c=>!placementError(course,this.data.traps,trapId,c,0));
       if(cell) this.data.traps.push({...this.baseTrap('course',trapId,{cx:cell.cx,cz:cell.cz},0),uid:this.uniqueId('starter-'+trapId)});
     }
@@ -169,8 +170,12 @@ export class GameStateMachine implements IGameStateMachine {
     if (trapId === 'bomb' || !this.course) return { ok: false, error: 'bad_target' };
     const error = placementError(this.course, this.data.traps, trapId, req.cell, req.rot);
     if (error) return { ok: false, error };
-    if (req.y !== undefined && Math.abs(trapPosition(this.course, trapId, req.cell, req.rot).y - req.y) > 0.001)
-      return { ok:false, error:'uneven' };
+    if(req.y!==undefined){
+      const offset=req.y-trapPosition(this.course,trapId,req.cell,req.rot,this.data.traps).y;
+      const snapped=Math.round(offset/GRID_STEP)*GRID_STEP;
+      if(!Number.isFinite(req.y)||Math.abs(snapped-offset)>1e-6||snapped<ELEVATION.min||snapped>ELEVATION.max)
+        return {ok:false,error:'uneven'};
+    }
     return { ok: true, needsSecond: trapId === 'portal' && !this.pendingPortal(req.playerId) };
   }
 
@@ -182,10 +187,10 @@ export class GameStateMachine implements IGameStateMachine {
     const trapId = p.card!.trapId;
     if (trapId === 'portal') {
       const blue = this.pendingPortal(p.id);
-      this.addPortal(p.id, req.cell, req.rot, blue);
+      this.addPortal(p.id, req.cell, req.rot, blue, req.y);
       if (!blue) return result;
     } else {
-      this.addTrap({ ...this.baseTrap(p.id, trapId, req.cell, req.rot), uid: this.uniqueId(`t${s.round}-${p.id}`) });
+      this.addTrap({ ...this.baseTrap(p.id, trapId, req.cell, req.rot, req.y), uid: this.uniqueId(`t${s.round}-${p.id}`) });
     }
     this.finishBuild(p);
     return result;
@@ -213,8 +218,8 @@ export class GameStateMachine implements IGameStateMachine {
     return { player, card: player.card };
   }
 
-  private baseTrap(ownerId: PlayerId, trapId: TrapState['trapId'], cell: PlaceRequest['cell'], rot: RotStep) {
-    return { trapId, ownerId, cell: { ...cell }, rot, position: trapPosition(this.course!, trapId, cell, rot) };
+  private baseTrap(ownerId: PlayerId, trapId: TrapState['trapId'], cell: PlaceRequest['cell'], rot: RotStep, y?:number) {
+    return { trapId, ownerId, cell: { ...cell }, rot, ...placementPose(this.course!,this.data.traps,trapId,cell,rot,y) };
   }
 
   private addTrap(trap: TrapState): void {
@@ -228,10 +233,10 @@ export class GameStateMachine implements IGameStateMachine {
       && !traps.some((o) => o.pairUid === t.pairUid && o.portalRole === 'orange')) ?? null;
   }
 
-  private addPortal(ownerId: PlayerId, cell: PlaceRequest['cell'], rot: RotStep, blue: TrapState | null): void {
+  private addPortal(ownerId: PlayerId, cell: PlaceRequest['cell'], rot: RotStep, blue: TrapState | null, y?:number): void {
     const pairUid = blue?.pairUid ?? this.uniqueId(`p${this.data.round}-${ownerId}`);
     this.addTrap({
-      ...this.baseTrap(ownerId, 'portal', cell, rot),
+      ...this.baseTrap(ownerId, 'portal', cell, rot,y),
       uid: `${pairUid}-${blue ? 'orange' : 'blue'}`,
       pairUid,
       portalRole: blue ? 'orange' : 'blue',

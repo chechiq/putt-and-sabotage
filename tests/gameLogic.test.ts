@@ -1,13 +1,13 @@
-import { DEFAULT_OPTIONS } from '../src/constants';
+import { GRID_STEP, RULES, TRAP_SPECS, TRAP_IDS, DEFAULT_OPTIONS } from '../src/constants';
 import { COURSES } from '../src/core/CourseDefinitions';
 import { trapMotion } from '../src/traps/motion';
 import { springVelocity, trapFrame } from '../src/traps/effects';
 import { describe, expect, it } from 'vitest';
-import { autoPortalExit, bombTargets, placementError } from '../src/core/BuildGrid';
+import { getSurfaceHeightAt, placementPose, trapPosition, autoPortalExit, bombTargets, placementError } from '../src/core/BuildGrid';
 import { GameStateMachine } from '../src/core/GameStateMachine';
 import { cardWeight, dealCards } from '../src/core/PartyBox';
 import { attributeDeath, scoreRound, type RoundEntry } from '../src/core/Scoring';
-import { createRng, nextRotation } from '../src/core/shared';
+import { cellFromPoint, createRng, nextRotation } from '../src/core/shared';
 import type {
   CourseDefinition, GameEvent, GameMode, PartyCard, PlayerId, PlayerProfile, RotStep, ScoreReason,
   TrapId, TrapState, Vec3,
@@ -22,9 +22,10 @@ it('has five sampled courses with legal tees, cups, exclusions and routes', () =
     for (const p of [c.tee,c.cup]) expect(c.getSurfaceHeightAt(p.x,p.z)).toBeCloseTo(p.y);
     expect(c.getSurfaceHeightAt(c.bounds.maxX+1,0)).toBeNull();
     expect(c.waypoints.length).toBeGreaterThan(2);
-    expect(c.noBuildZones.length).toBeGreaterThan(0);
+    if(c.id==='coliseum')expect(c.noBuildZones).toEqual([]);
+    else expect(c.noBuildZones.length).toBeGreaterThan(0);
     for (const z of c.noBuildZones) {
-      const cell = {cx:Math.floor((z.minX+z.maxX)/2),cz:Math.floor((z.minZ+z.maxZ)/2)};
+      const cell = {cx:Math.round(z.minX+z.maxX),cz:Math.round(z.minZ+z.maxZ)};
       expect(placementError(c,[], 'bumper',cell,0)).not.toBeNull();
     }
   }
@@ -106,7 +107,7 @@ it('restores guest course validation and rejects stale portal endpoints', () => 
   expect(guest.validatePlacement(a)).toEqual({ok:true,needsSecond:true});
   expect(host.placeTrap(a)).toEqual({ok:true,needsSecond:true});
   guest.loadState(host.state);
-  const b = {...a,cell:{cx:1,cz:0}};
+  const b = {...a,cell:{cx:2,cz:0}};
   expect(guest.validatePlacement(b)).toEqual({ok:false,error:'portal_step'});
   expect(guest.validatePlacement({...b,portalRole:'orange'})).toEqual({ok:true,needsSecond:false});
   expect(guest.validatePlacement({...a,playerId:'a',trapId:'fan'})).toEqual({ok:false,error:'occupied'});
@@ -140,16 +141,16 @@ it('preserves the built course on chaos rematch, resets scores and avoids UID co
   const m=start(2);
   build(m,{a:'fan',b:'portal'});
   m.placeTrap({playerId:'a',cell:{cx:0,cz:0},rot:0});
-  m.placeTrap({playerId:'b',cell:{cx:1,cz:1},rot:0});
-  m.placeTrap({playerId:'b',cell:{cx:4,cz:2},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:2,cz:2},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:8,cz:4},rot:0});
   P(m,'a').score=100;
   m.rematch(3,true);
   expect(m.state.traps.length).toBe(3);
   expect(P(m,'a').score).toBe(0);
   build(m,{a:'fan',b:'portal'});
   m.placeTrap({playerId:'a',cell:{cx:-3,cz:-3},rot:0});
-  m.placeTrap({playerId:'b',cell:{cx:4,cz:4},rot:0});
-  m.placeTrap({playerId:'b',cell:{cx:5,cz:5},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:8,cz:8},rot:0});
+  m.placeTrap({playerId:'b',cell:{cx:10,cz:10},rot:0});
   expect(new Set(m.state.traps.map(t=>t.uid)).size).toBe(6);
   m.rematch(4);
   expect(m.state.traps).toHaveLength(0);
@@ -184,6 +185,13 @@ const points = (r: ReturnType<typeof scoreRound>, id: string, reason: ScoreReaso
   r.segments[id]!.find((s) => s.reason === reason)?.points;
 
 describe('round scoring', () => {
+  it('awards only the sole finisher, never a practice run',()=>{
+    const a=entry('a',{finished:true,finishOrder:0});
+    expect(points(scoreRound([a,entry('b')]),'a','only')).toBe(35);
+    expect(points(scoreRound([a]),'a','only')).toBeUndefined();
+    expect(points(scoreRound([a,entry('b',{finished:true}),entry('c')]),'a','only')).toBeUndefined();
+  });
+
   it('pays every row of the table', () => {
     const r = scoreRound([
       entry('a', { finished: true, finishOrder: 0, strokes: 1, hasCoin: true, isComebackEligible: true,
@@ -324,7 +332,7 @@ describe('play phase', () => {
     m.tick(100);
     expect(P(m, 'b').isComebackEligible).toBe(false);
     m.tick(7);
-    expect(P(m, 'a').score).toBe(100 + 50 + 30 + 25);
+    expect(P(m, 'a').score).toBe(100 + 50 + 30 + 25 + 35);
     expect([P(m, 'a').isComebackEligible, P(m, 'b').isComebackEligible]).toEqual([false, true]);
   });
 });
@@ -336,6 +344,10 @@ describe('director', () => {
 
   it('deals six distinct cards and reacts to streaks', () => {
     for (const s of seeds) {
+      const count=deal(s).filter(c=>['wood_bridge','wood_wall','ramp','moving_platform','spring_pad'].includes(c.trapId)).length;
+      expect([1,2]).toContain(count);
+      expect(deal(s).some(c=>c.trapId==='bomb')).toBe(true);
+      expect(deal(s).some(c=>TRAP_SPECS[c.trapId].category==='hazard')).toBe(true);
       expect(new Set(deal(s).map(c=>c.trapId)).size).toBe(6);
       const once = deal(s, { impassableStreak: 1 });
       expect(new Set(once.map(c=>c.trapId)).size).toBe(6);
@@ -374,7 +386,7 @@ describe('director', () => {
 });
 
 const trap = (uid: string, trapId: TrapId, cx: number, cz: number, patch: Partial<TrapState> = {}): TrapState => ({
-  uid, trapId, ownerId: 'a', cell: { cx, cz }, rot: 0, position: at(cx + 0.5, cz + 0.5), ...patch,
+  uid, trapId, ownerId: 'a', cell: { cx:2*cx, cz:2*cz }, rot: 0, position: at(cx,cz), ...patch,
 });
 
 describe('building', () => {
@@ -382,26 +394,79 @@ describe('building', () => {
   const err = (trapId: TrapId, cx: number, cz: number, rot: RotStep = 0, traps: TrapState[] = []) =>
     placementError(course, traps, trapId, { cx, cz }, rot);
 
-  it('validates the whole footprint', () => {
-    expect(err('bumper', -2, 2)).toBeNull();
-    expect(err('bumper', 10, 0)).toBe('void');
-    expect(err('ramp', 9, -5)).toBe('void');
-    expect(err('bumper', -7, 0)).toBe('tee');
-    expect(err('bumper', 7, 0)).toBe('cup');
-    expect(err('bumper', 2, 4)).toBe('no_build_zone');
-    expect(err('ramp', 0, 4)).toBeNull();
-    expect(err('ramp', 1, 4)).toBe('no_build_zone');
-    expect(err('ice', -2, 6)).toBe('uneven');
-    expect(err('bumper', 0, 0, 0, [trap('s', 'saw', -1, 0)])).toBe('occupied');
-    expect(err('saw', -1, -1, 2, [trap('s', 'bumper', -1, 0)])).toBe('occupied');
+  it('snaps centres to half metres on fractional edges and protects only the spawn and cup',()=>{
+    expect(GRID_STEP).toBe(.5);
+    expect([RULES.noBuildCupRadius,RULES.noBuildTeeRadius]).toEqual([.55,.55]);
+    const cell=cellFromPoint('bumper',{x:-.56,z:3.58},0);
+    expect(cell).toEqual({cx:-1,cz:7});
+    expect(placementError(COURSES.fork,[],'bumper',cell,0)).toBeNull();
+    expect(trapPosition(COURSES.fork,'bumper',cell,0)).toEqual(at(-.5,3.5));
+    expect(err('bumper',-15,0)).toBe('tee');
+    expect(err('bumper',15,0)).toBe('cup');
+    for(const x of [-14,14])expect(err('bumper',x,0)).toBeNull();
+    expect(err('blackhole',-13,0)).toBeNull();
+    expect(err('bumper',5,4)).toBe('no_build_zone');
+    expect(err('ramp',0,4)).toBeNull();
+    expect(err('ramp',3,4)).toBe('no_build_zone');
+    expect(err('ice',-2,15)).toBeNull();
+    expect(err('bumper',0,0,0,[trap('s','saw',-1,0)])).toBe('occupied');
+    expect(err('saw',-1,-1,2,[trap('s','bumper',-1,0)])).toBe('occupied');
   });
 
-  it('allows 45 degree steps for 1x1 and 90 degree steps for larger objects', () => {
-    expect(err('bumper', -2, 2, 1)).toBeNull();
-    expect(err('ramp', -2, 2, 1)).toBe('bad_rotation');
-    expect(err('ice', -2, 2, 3)).toBe('bad_rotation');
-    expect(err('ramp', -2, 2, 2)).toBeNull();
-    expect([nextRotation('bumper', 7), nextRotation('ramp', 6), nextRotation('ramp', 0)]).toEqual([0, 0, 2]);
+  it('allows diagonal pieces, touching edges and rejects non-grid transforms',()=>{
+    for(const id of TRAP_IDS){
+      expect(err(id,-2,2,1)).toBeNull();
+      expect(nextRotation(id,7)).toBe(0);
+      expect(nextRotation(id,0)).toBe(1);
+    }
+    expect(err('wood_wall',1,1,1,[trap('w','wood_wall',0,0,{rot:1})])).toBeNull();
+    expect(err('ramp',-2.2,2,2)).toBe('bad_target');
+    expect(err('ice',0,0,8 as RotStep)).toBe('bad_rotation');
+  });
+
+  it('validates elevation, both layers, bombs and the four metre margin over void',()=>{
+    for(const y of [0,1,-.5,3]){
+      const m=start(4);
+      build(m,{a:'wood_bridge',b:'saw',c:'ice',d:'bomb'});
+      const req={cell:{cx:28,cz:0},rot:0 as const,playerId:'a'};
+      expect(err('ramp',29,0)).toBe('void');
+      for(const invalid of [-1,.3,3.5,NaN])expect(m.validatePlacement({...req,y:invalid}).ok).toBe(false);
+      expect(m.placeTrap({...req,y}).ok).toBe(true);
+      expect(getSurfaceHeightAt(course,m.state.traps,14,0)).toBe(y);
+      expect(m.placeTrap({...req,playerId:'b'}).ok).toBe(true);
+      expect(m.state.traps.map(t=>t.position.y)).toEqual([y,y]);
+      expect(m.placeTrap({...req,playerId:'c'})).toEqual({ok:false,error:'occupied'});
+      expect(m.detonate('d',m.state.traps[0].uid).ok).toBe(true);
+      expect(m.state.traps).toHaveLength(0);
+    }
+  });
+
+  it('shares ramp heights and inclines the sensor on course and player slopes',()=>{
+    for(const id of ['boost','ice','glue','spike_trap'] as const){
+      const cell={cx:-14,cz:0};
+      expect(placementError(COURSES.bastion,[],id,cell,1)).toBeNull();
+      expect(placementPose(COURSES.bastion,[],id,cell,1).tilt).toBeDefined();
+    }
+    const ramps=[trap('r','ramp',0,0)];
+    expect(err('spike_trap',0,0,0,ramps)).toBeNull();
+    const pose=placementPose(course,ramps,'spike_trap',{cx:0,cz:0},0);
+    expect(pose.position.y).toBeCloseTo(.4513);
+    expect(pose.tilt?.z).toBeCloseTo(Math.sin(25*Math.PI/360));
+    expect(err('wood_bridge',0,0,0,ramps)).toBe('occupied');
+  });
+
+  it('defines 19 items and samples a platform at its current position',()=>{
+    expect(TRAP_IDS).toHaveLength(19);
+    expect(TRAP_SPECS.wood_bridge.footprint).toEqual({w:3,d:1.5});
+    expect(TRAP_SPECS.wood_wall.colliders[0].shape).toMatchObject({hx:1,hy:.39,hz:.225});
+    expect(TRAP_SPECS.moving_platform.colliders[0]).toMatchObject({role:'kinematic',friction:.85,shape:{hx:1,hz:1}});
+    const traps=[trap('m','moving_platform',0,0)];
+    for(const t of [1,5,9]){
+      expect(trapMotion('moving_platform',t).offset).toBeCloseTo(2.2);
+      expect(getSurfaceHeightAt(COURSES.fork,traps,2,0,t)).toBe(0);
+      expect(getSurfaceHeightAt(COURSES.fork,traps,0,0,t)).toBeNull();
+      expect(getSurfaceHeightAt(COURSES.fork,traps,-2,0,t+2)).toBe(0);
+    }
   });
 
   it('places through the machine and loses the item on timeout', () => {

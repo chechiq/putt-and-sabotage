@@ -304,7 +304,7 @@ function buildCourse(layout: CourseLayout): CourseDefinition {
     cup: surfacePoint(layout.cup),
     surfaceMeshes: buildMeshes(layout),
     walls: [...buildWalls(layout, grid), ...gates],
-    noBuildZones: [...layout.slopes.map((s) => s.rect), ...reserved],
+    noBuildZones: reserved,
     waypoints: layout.waypoints,
     getSurfaceHeightAt: (x, z) => {
       const area = grid.at(x, z);
@@ -483,7 +483,7 @@ function arena(): CourseDefinition {
     id:'coliseum', name:'Колизей', description:'Четыре подъёма к центральной лунке и четыре обрыва по углам',
     bounds:rect(-9,9,-9,9), tee:{x:-7.5,y:0,z:0}, teeYaw:0, cup,
     walls, exposedEdges:edges, surfaceMeshes:[mesh.build('grass',0)],
-    noBuildZones:[rect(-5,5,2,5), rect(-5,5,-5,-2), rect(2,5,-2,2), rect(-5,-2,-2,2)],
+    noBuildZones: [],
     waypoints:[
       wp('tee',-7.5,0,['tee'],['west','nw','sw']),
       wp('west',-5.5,0,['choke','slope'],['cup']),

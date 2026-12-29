@@ -4,7 +4,7 @@
  */
 import { BALL, TRAPS } from '../constants';
 import type { Cell, CourseDefinition, IPhysicsWorld, PhysicsEvent, PlaceError, PlayerId, RotStep, TrapId, TrapState, Vec2, Vec3 } from '../types';
-import { placementError, trapPosition } from '../core/BuildGrid';
+import { placementError, placementPose } from '../core/BuildGrid';
 import { dist2D } from '../core/shared';
 
 export const SANDBOX_PLAYER: PlayerId = 'p1';
@@ -81,7 +81,7 @@ export class SandboxEngine {
     if (error) return error;
     const trap: TrapState = {
       uid: `t${++this.trapCounter}`, trapId, ownerId: SANDBOX_DUMMY, cell, rot,
-      position: trapPosition(this.course, trapId, cell, rot),
+      ...placementPose(this.course, this.traps, trapId, cell, rot),
     };
     if (trapId === 'portal') {
       trap.portalRole = this.pendingPortal ? 'orange' : 'blue';

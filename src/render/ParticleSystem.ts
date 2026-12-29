@@ -77,6 +77,10 @@ export class ParticleSystem {
         item.v.copy(wind);
         item.p.y += rng.range(.17,.8);
         item.life = .83;
+      } else if (kind === 'grass' && wind) {
+        item.v.add(wind).multiplyScalar(.58);
+        item.life *= .58;
+        item.size *= .68;
       } else if (kind === 'bubble') {
         item.p.x += rng.range(-.8,.8);
         item.p.z += rng.range(-.8,.8);
@@ -164,32 +168,57 @@ export class ParticleSystem {
 export class SpeedTrail {
   private readonly samples: T.Vector3[] = [];
   private readonly vertices = new T.BufferAttribute(new Float32Array(20*6),3);
-  readonly mesh = new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({
-    transparent:true, depthWrite:false, opacity:.7, side:T.DoubleSide, toneMapped:false,
+  readonly mesh = new T.Mesh(new T.BufferGeometry(),new T.ShaderMaterial({
+    transparent:true, depthWrite:false, side:T.DoubleSide,
+    uniforms: {tint:{value:new T.Color()}, turbo:{value:0}},
+    vertexShader:`
+      varying vec2 trail;
+      void main(){
+        trail=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }
+    `,
+    fragmentShader:`
+      uniform vec3 tint;
+      uniform float turbo;
+      varying vec2 trail;
+      void main(){
+        float side=abs(trail.x*2.-1.);
+        float core=1.-smoothstep(.15,.55,side);
+        float alpha=(.63+.21*turbo)*(1.-smoothstep(.68,1.,side))*(1.-trail.y);
+        gl_FragColor=vec4(mix(tint,vec3(1.),core*.64),alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
   }));
+  private lastTeleport = -1;
   private readonly side = new T.Vector3();
   private readonly head = new T.Vector3();
   constructor() {
     this.mesh.geometry.setAttribute('position', this.vertices);
+    this.mesh.geometry.setAttribute('uv',new T.Float32BufferAttribute(
+      Array.from({length:20},(_,i)=>[0,i/19,1,i/19]).flat(),2));
     this.mesh.geometry.setIndex(Array.from({length:19},(_,i)=>[2*i,2*i+1,2*i+2,2*i+2,2*i+1,2*i+3]).flat());
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
   }
-  update(at: Vec3, color: string, fast: boolean, turbo: boolean): void {
+  update(at: Vec3, color: string, fast: boolean, turbo: boolean, teleport: number): void {
     this.head.copy(at);
-    if (!fast || (this.samples[0] && this.samples[0].distanceTo(this.head)>1.5)) this.samples.length = 0;
+    if (!fast || teleport!==this.lastTeleport || (this.samples[0] && this.samples[0].distanceTo(this.head)>1.5)) this.samples.length = 0;
+    this.lastTeleport=teleport;
     if (fast && (!this.samples[0] || this.samples[0].distanceTo(this.head)>.08)) {
       const next = this.samples.length === 20 ? this.samples.pop()! : new T.Vector3();
       this.samples.unshift(next.copy(at));
     }
     this.mesh.visible = this.samples.length>1;
     if (!this.mesh.visible) return;
-    this.mesh.material.color.set(turbo?'#fff46a':color);
-    this.mesh.material.opacity = turbo ? .9 : .62;
+    this.mesh.material.uniforms.tint.value.set(turbo?'#fff46a':color);
+    this.mesh.material.uniforms.turbo.value=Number(turbo);
     for (let i=0;i<this.samples.length;i++) {
       const p = this.samples[i]!;
       this.side.subVectors(this.samples[Math.max(0,i-1)]!,this.samples[Math.min(i+1,this.samples.length-1)]!)
-        .cross(UP).normalize().multiplyScalar((turbo?.15:.095)*(1-i/this.samples.length));
+        .cross(UP).normalize().multiplyScalar((turbo?.17:.129)*(1-i/this.samples.length));
       this.vertices.setXYZ(2*i,p.x+this.side.x,p.y,p.z+this.side.z);
       this.vertices.setXYZ(2*i+1,p.x-this.side.x,p.y,p.z-this.side.z);
     }

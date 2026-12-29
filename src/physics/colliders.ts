@@ -112,13 +112,20 @@ function shapeDesc(spec: ColliderSpec): RAPIER.ColliderDesc {
   }
 }
 
-/** Fixed bodies of a trap, in world space. Sensors are evaluated analytically and get no collider. */
+export function platformDesc(){
+  const spec=TRAP_SPECS.moving_platform.colliders[0];
+  return asStatic(shapeDesc(spec),spec).setTranslation(0,spec.offset.y,0)
+    .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max);
+}
+
+/** Tilted sensors share their local axes with the analytical contact tests. */
 export function trapSolidDescs(trap: TrapFrame): RAPIER.ColliderDesc[] {
   return TRAP_SPECS[trap.state.trapId].colliders
-    .filter((c) => c.role === 'solid')
+    .filter((c) => c.role === 'solid' || (c.role==='sensor' && trap.state.tilt))
     .map((c) => {
       const p = fromTrapSpace(trap, c.offset);
-      return asStatic(shapeDesc(c), c).setTranslation(p.x, p.y, p.z).setRotation(yawQuat(yawOf(trap.state.rot)));
+      return asStatic(shapeDesc(c), c).setSensor(c.role==='sensor').setTranslation(p.x, p.y, p.z)
+        .setRotation(trap.state.tilt??yawQuat(yawOf(trap.state.rot)));
     });
 }
 

@@ -87,7 +87,10 @@ export class AssetFactory implements IAssetFactory {
   createBall(profile: Appearance):BallModel {
     const root=new T.Group();
     const map=this.maps.ball(profile.pattern,profile.color);
-    const skin=new T.MeshStandardMaterial({map,bumpMap:this.maps.dimples,bumpScale:.0011,roughness:.245});
+    const skin=new T.MeshPhysicalMaterial({
+      map,bumpMap:this.maps.dimples,bumpScale:.00165,roughness:.275,
+      clearcoat:.7, clearcoatRoughness:.15,
+    });
     const body=add(root,new T.Mesh(this.sphere,skin));
     body.castShadow=body.receiveShadow=true;
     const hat=add(root,this.cached('hat:'+profile.hatId,()=>hatTemplate(profile.hatId)).clone());

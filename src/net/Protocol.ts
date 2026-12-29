@@ -1,5 +1,21 @@
-import { HAT_IDS, NET, SHOT, TRAP_IDS, TRAP_SPECS } from '../constants';
+import { ELEVATION, GRID_STEP, HAT_IDS, NET, SHOT, TRAP_IDS, TRAP_SPECS } from '../constants';
 import type { BallSnapshot, PlayerAction, PlayerProfile, PuckSnapshot, Snapshot } from '../types';
+
+/** Unreliable Party Box stream. It must never enter the gameplay action queue. */
+export interface PartyCursor {
+  type: 'cursor';
+  playerId: string;
+  round: number;
+  nx: number;
+  ny: number;
+}
+
+export function validCursor(data: unknown, from?: string): data is PartyCursor {
+  const c = data as PartyCursor | null;
+  return c?.type === 'cursor' && typeof c.playerId === 'string' &&
+    (from === undefined || from === c.playerId) && Number.isSafeInteger(c.round) && c.round > 0 &&
+    [c.nx, c.ny].every(n => Number.isFinite(n) && n >= 0 && n <= 1);
+}
 
 export function cleanProfile(p: PlayerProfile | null, id: string): PlayerProfile | null {
   if (!p || typeof p.name !== 'string' || typeof p.color !== 'string' ||
@@ -27,8 +43,10 @@ export function validAction(a: PlayerAction | null, id: string): a is PlayerActi
       return !!a.cell && [a.cell.cx,a.cell.cz].every(c => Number.isInteger(c) && Math.abs(c) < 64)
         && Number.isInteger(a.rot) && a.rot>=0 && a.rot<8
         && !!a.trapId && TRAP_IDS.includes(a.trapId) && a.rot%TRAP_SPECS[a.trapId].rotationStep===0
-        && (a.type==='ghost' || (Number.isFinite(a.y) &&
-          (a.trapId!=='portal' || a.portalRole==='blue' || a.portalRole==='orange')));
+        && (a.type==='ghost'
+          ? a.elevation === undefined || (typeof a.elevation === 'number' && Number.isInteger(a.elevation / GRID_STEP)
+              && a.elevation >= ELEVATION.min && a.elevation <= ELEVATION.max)
+          : Number.isFinite(a.y) && (a.trapId!=='portal' || a.portalRole==='blue' || a.portalRole==='orange'));
     case 'pick': return typeof a.cardUid==='string' && a.cardUid.length<80;
     case 'detonate': return typeof a.trapUid==='string' && a.trapUid.length<80;
     case 'taunt': return [1,2,3,4].includes(a.tauntId);

@@ -126,12 +126,16 @@
 #putt-ui .leaders svg {color:#089079}
 #putt-ui .hints {bottom:3.2%;gap:1.25em;font-size:.94em}
 #putt-ui kbd {font:1000 .9em 'Nunito',sans-serif;color:white;background:var(--line);border-radius:.4em;padding:.1em .42em;box-shadow:0 2px #091a2b}
-#putt-ui .selection,#putt-ui .watch {bottom:12%;gap:1em}
+#putt-ui .selection,#putt-ui .watch {bottom:11%;gap:.85em}
+#putt-ui .build-tools {display:grid;justify-items:start;gap:.45em;padding-left:.9em;border-left:1px solid #fff3}
+#putt-ui .layer {padding:.18em .6em;border-radius:1em;font-size:.81em;background:#ffc495;color:#55331c}
+#putt-ui .layer.surface {background:#9df4db;color:#123e3e}
+#putt-ui .elevation {font-variant-numeric:tabular-nums;font-size:.92em}
 #putt-ui .selection img {width:3.8em;height:3.8em;object-fit:contain}
 #putt-ui .selection svg {color:#089079}
 #putt-ui .selection strong {font-size:1.24em}
 #putt-ui .selection small,#putt-ui .watch b {display:block}
-#putt-ui .invalid {color:#b8261a}
+#putt-ui .invalid {color:#ffb6a2}
 #putt-ui .watch {text-align:center;bottom:calc(3.2% + 4em + 16px)}
 #putt-ui .taunts {left:auto;right:2%;bottom:3%;font-size:.86em;flex-direction:column;align-items:stretch}
 #putt-ui .taunts summary {cursor:pointer;background:var(--ink);color:#fff;border-radius:1em;padding:.8em 1em;text-align:center}
@@ -149,18 +153,40 @@
 #putt-ui .toast {top:17%;background:#132e53f5;border:2px solid #ffffff96;border-radius:.85em;padding:.48em .94em;font:400 1.55em 'Russo One',sans-serif;z-index:8;max-width:85vw;white-space:normal;text-align:center}
 #putt-ui .toast:empty {display:none}
 
+/* Smoked glass with an oak inlay. Keep the central aiming lane clear. */
+#putt-ui:not([data-phase=VICTORY]) .panel {
+  color:#fffdf6;background:linear-gradient(120deg,#193952ed,#0d253ce6);
+  border:1px solid #f5f6ef69;border-radius:.9em;
+  box-shadow:inset 0 1px #fff2,0 .16em .4em #142e5033;
+  padding:.58em .82em;
+}
+#putt-ui .session,#putt-ui .leaders,#putt-ui .timing {top:2.4%}
+#putt-ui:not([data-phase=VICTORY]) .timer {border-radius:1.6em;padding:.34em .58em;font-size:1.38em;font-variant-numeric:tabular-nums}
+#putt-ui:not([data-phase=VICTORY]) .timer.urgent {background:#a9292eec;color:#fff4ab}
+#putt-ui .panel.leaders {width:12.9em;font-size:.91em;gap:.38em}
+#putt-ui .leaders h3 {color:#ffdc91;text-transform:uppercase;letter-spacing:.045em;font-size:.78em}
+#putt-ui .leaders i {border-color:#ffffffbc}
+#putt-ui .leaders svg,#putt-ui .selection svg,#putt-ui .charged {color:#8df3d4}
+#putt-ui .power {color:#ffe49e}
+#putt-ui .panel.strokes,#putt-ui .panel.selection {border-bottom:.25em solid #cc8747}
+#putt-ui .panel.hints {gap:1.15em;font-size:.85em;padding:.58em .9em;bottom:2.6%}
+#putt-ui .panel kbd {background:#fff7e2;color:#132e4a;box-shadow:0 .13em #e1b77a}
+#putt-ui .panel.selection {bottom:calc(2.6% + 3em);left:2%;transform:none}
+
 /* Party Box */
 #putt-ui .shade {position:absolute;inset:0;background:#142e5040}
 #putt-ui h1 {font:400 2.45em 'Russo One',sans-serif;color:#fff4ab;paint-order:stroke fill;-webkit-text-stroke:.16em var(--ink);text-shadow:0 .125em var(--ink);text-align:center;letter-spacing:.02em}
-#putt-ui .crate-title {top:13%;font-size:min(3.2vw,6vh)}
+#putt-ui .crate-title {top:14%;font-size:min(3.2vw,6vh)}
 #putt-ui .crate {
-  top:49%;padding:1.05em 1em 1.48em;border:4px solid #553228;border-radius:1.25em;
+  top:31%;padding:1.05em 1em 1.48em;border:4px solid #553228;border-radius:1.25em;
   background:repeating-linear-gradient(2deg,#b46529 0,#e39849 .22em,#d78235 1.8em,#874423 1.88em,#874423 2em);
   box-shadow:inset 0 .28em #ffca77,inset 0 -.36em #ae5827,0 .5em #67371e,0 .76em #3e251e,0 1em 1em #19335166;
   font-size:min(1.21vw,2.16vh);animation:unpack .38s ease-out
 }
 #putt-ui .deck {gap:.78em;perspective:70em}
 #putt-ui .card {position:relative;overflow:hidden;padding:.6em;width:11.5em;height:16em;white-space:normal;flex-direction:column;justify-content:flex-start}
+#putt-ui .crate, #putt-ui .crate .card {cursor:none}
+#putt-ui .crate:has(.mine[hidden]),#putt-ui .crate:has(.mine[hidden]) .card {cursor:auto}
 #putt-ui .card img {width:100%;height:7em;object-fit:contain}
 #putt-ui .card strong {font-size:1.14em}
 #putt-ui .card small {line-height:1.15;color:#374d66}
@@ -170,13 +196,51 @@
 #putt-ui .badge.special {background:#ffdd66}
 #putt-ui .badge.surface {background:#aee6ff}
 #putt-ui .card.taken {background:#e8c995;box-shadow:inset 0 .3em #b37a42;transition:background .3s}
-#putt-ui .taken :not(em) {animation:grab .35s ease-in forwards}
+#putt-ui .taken :not(em) {visibility:hidden}
 #putt-ui .card em {display:none}
 #putt-ui .taken em {display:block;position:absolute;inset:42% 3% auto;padding:.54em .16em;border:2px dashed #744626;color:#633f2c;transform:rotate(-8deg);border-radius:.65em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#putt-ui .race-overlay {position:absolute;inset:0;pointer-events:none}
+#putt-ui .race-pointer {
+  position:absolute;pointer-events:none;filter:drop-shadow(0 .15em .08em #0918328c);
+  transition:left 85ms linear,top 85ms linear;
+}
+#putt-ui .race-pointer.mine {transition:none;z-index:1}
+#putt-ui .race-pointer svg {display:block;width:2.15em;height:2.46em;fill:var(--player);stroke:#122b43;stroke-width:3;stroke-linejoin:round}
+#putt-ui .race-pointer b {
+  position:absolute;top:1.75em;left:1.7em;color:white;background:#102840;
+  padding:.21em .64em;font-size:.9em;border:.17em solid var(--player);border-radius:2em;max-width:9em;
+}
+#putt-ui .race-pointer.flip b {left:auto;right:4.15em}
+#putt-ui .race-pointer.flip svg {transform:translateX(-100%) scaleX(-1)}
+#putt-ui .racers {position:absolute;top:calc(100% + 3.1em);width:100%;left:0;gap:1em}
+#putt-ui .racer {
+  display:flex;align-items:center;gap:.55em;width:12.3em;padding:.28em .66em .28em .37em;
+  border:.17em solid var(--player);border-radius:2.2em;background:#122d48eb;color:white;
+  box-shadow:0 .24em .65em #12284266;min-width:0;
+}
+#putt-ui .racer b {flex:1}
+#putt-ui .racer .ball {width:2.7em;height:2.7em;border-radius:50%;background:#fff5cb}
+#putt-ui .racer .symbol {opacity:0}
+#putt-ui .racer.claimed .symbol {opacity:1;color:#93ffc8}
+#putt-ui .racer.claimed .ball {animation:pop .18s .3s backwards}
+#putt-ui .snatch,#putt-ui .snatch-burst {position:fixed;pointer-events:none;z-index:4}
+#putt-ui .snatch {
+  display:grid;place-items:center;background:linear-gradient(#fffefa,#ffe49c);border:.22em solid var(--ink);
+  border-radius:1.15em;box-shadow:0 .6em .8em #11274535;
+}
+#putt-ui .snatch img {width:90%;height:auto}
+#putt-ui .snatch-burst i {position:absolute;width:1em;height:1.25em;background:#ffe057;opacity:0;clip-path:polygon(50% 0,68% 32%,100% 50%,68% 68%,50% 100%,32% 68%,0 50%,32% 32%)}
+#putt-ui .snatch-burst i:nth-child(odd) {background:white}
 
 
 /* Results */
 #putt-ui .scoreboard {position:absolute;left:50%;top:52%;transform:translate(-50%,-50%);width:min(90vw,44em);font-size:min(1.47vw,2.1vh);max-height:79vh;overflow:auto}
+#putt-ui[data-phase=SCORE_PHASE] .shade {background:linear-gradient(0deg,#0f2a4b35,transparent)}
+#putt-ui .sheet.scoreboard {
+  background:linear-gradient(130deg,#fffbedeb,#fffcf2d6);
+  border:2px solid #ffffffce;box-shadow:0 .3em #b0784a,0 1em 2em #192c4433;backdrop-filter:blur(8px);
+}
+#putt-ui .reasons .only {color:#6a18b0;font-weight:1000}
 #putt-ui .scoreboard h1 {margin:.12em 0 .45em}
 #putt-ui .scoreboard article {margin-top:.6em}
 #putt-ui .scoreboard .row {justify-content:flex-start;gap:.55em;font-size:1.13em}
@@ -203,13 +267,12 @@
 
 @keyframes pop {from {transform:scale(.9);opacity:.2}}
 @keyframes pulse {to {transform:scale(1.06);filter:saturate(1.6)}}
-@keyframes grab {to {transform:rotate(25deg) scale(.5) translateY(-18em);opacity:0}}
 @keyframes unpack {from {transform:translate(-50%,35%) scale(.72);opacity:0}}
 @keyframes fillBar {from {transform:scaleX(0)}}
 
 @media (max-aspect-ratio: 6/5) {
   #putt-ui .tray {font-size:clamp(11px,1.42vw,24px);right:2%}
-  #putt-ui .hints {font-size:.84em;gap:.65em}
+  #putt-ui .panel.hints {font-size:.84em;gap:.65em}
   #putt-ui .taunts {bottom:14%}
   #putt-ui .strokes {bottom:14%}
 }
@@ -218,9 +281,13 @@
   #putt-ui .wordmark {width:min(44vw,22vh);top:.6%;left:2%}
   #putt-ui .how {left:auto;right:3%;top:2%;bottom:auto;font-size:.82em}
   #putt-ui .deck {display:grid;grid-template-columns:repeat(3,1fr)}
-  #putt-ui .crate {font-size:min(2.4vw,1.58vh);top:auto;bottom:5%}
-  #putt-ui .crate-title {font-size:5.7vw}
-  #putt-ui .leaders {top:11%;font-size:.83em}
+  #putt-ui .crate {font-size:min(2.4vw,1.58vh);top:22%}
+  #putt-ui .racers {top:calc(100% + 2.65em);gap:.45em}
+  #putt-ui .racer {gap:.22em;padding-right:.22em}
+  #putt-ui .racer .symbol {display:none}
+  #putt-ui .crate-title {font-size:5.7vw;top:12%}
+  #putt-ui .panel.leaders {top:11%;font-size:.83em}
+  #putt-ui .panel.selection {bottom:calc(3.2% + 6em);font-size:min(2.95vw,1em)}
   #putt-ui .hints {white-space:normal;flex-wrap:wrap;width:94%}
   #putt-ui .watch {bottom:calc(3.2% + 6em + 16px)}
   #putt-ui .watch ~ .taunts {bottom:calc(3.2% + 12em + 16px)}

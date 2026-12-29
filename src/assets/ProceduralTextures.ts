@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { createRng } from '../core/shared';
-import type { BallPattern } from '../types';
+import type { BallPattern, CourseId } from '../types';
 
 type Painter = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
 
@@ -16,11 +16,19 @@ function paint(width: number, height: number, painter: Painter, linear = false) 
   return texture;
 }
 
-function grass(roughness: boolean) {
+const fairways = {
+  meadow:['#35a950', '#61c94a', '#35a950', '#61c94a'],
+  islands:['#93bf35', '#bed747', '#afcf32', '#88bd37'],
+  bastion:['#1b7f4b', '#338c40', '#389649', '#218149'],
+  fork:['#339863', '#6bb952', '#6bb952', '#339863'],
+  coliseum:['#76a543', '#a8c456', '#a8c456', '#76a543'],
+};
+
+function grass(roughness: boolean, theme:CourseId = 'meadow') {
   return paint(512, 512, (ctx, w, h) => {
     const rng = createRng(554);
     const colors = roughness ? ['#dcdcdc', '#fdfdfd', '#eeeeee', '#dadada'] :
-      ['#48ac49', '#71c443', '#64b941', '#4daa40'];
+      fairways[theme];
     colors.forEach((color, i) => {
       ctx.fillStyle = color;
       ctx.fillRect((i % 2) * w / 2, Math.floor(i / 2) * h / 2, w / 2, h / 2);
@@ -120,6 +128,11 @@ function skin(pattern: BallPattern, color: string) {
 
 export class ProceduralTextures {
   readonly turf = grass(false);
+  private readonly grounds = new Map<CourseId,T.Texture>([['meadow',this.turf]]);
+  fairway(id:CourseId) {
+    if (!this.grounds.has(id)) this.grounds.set(id,grass(false,id));
+    return this.grounds.get(id)!;
+  }
   readonly roughness = grass(true);
   readonly wood = oak();
   readonly dimples = dimples();
@@ -135,6 +148,6 @@ export class ProceduralTextures {
   ball(pattern: BallPattern, color: string) { return skin(pattern, color); }
 
   dispose() {
-    for (const map of [this.turf, this.roughness, this.wood, this.dimples, this.hazard]) map.dispose();
+    for (const map of [...this.grounds.values(), this.roughness, this.wood, this.dimples, this.hazard]) map.dispose();
   }
 }

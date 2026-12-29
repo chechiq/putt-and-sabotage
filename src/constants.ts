@@ -59,11 +59,17 @@ export const MATERIALS = {
   glue: { restitution: 0.05, friction: 0.42, dampingMultiplier: 8 },
 } as const;
 
+export const GRID_STEP = 0.5;
+export const BUILD_MARGIN = 4;
+export const ELEVATION = { min: -0.5, max: 3 } as const;
+const surfaces = new Set<TrapId>(['wood_bridge','moving_platform','ramp','boost','ice','glue','spring_pad']);
+export function layerOf(id:TrapId) { return surfaces.has(id) ? 'surface' : 'prop'; }
+
 export const COURSE = {
   wallHeight: 0.55,
   wallThickness: 0.25,
   underbellyDepth: 2.5,
-  gridSize: 1,
+  gridSize: GRID_STEP,
 } as const;
 
 export const CUP = {
@@ -98,13 +104,14 @@ export const RULES = {
   targetScores: [300, 500, 800],
   defaultTargetScore: 500,
   comebackGap: 150,
-  noBuildTeeRadius: 2.2,
-  noBuildCupRadius: 2.0,
+  noBuildTeeRadius: 0.55,
+  noBuildCupRadius: 0.55,
   portalAutoMinDistance: 4,
   portalAutoMaxDistance: 6,
 } as const;
 
 export const SCORES = {
+  only: 35,
   goal: 100,
   holeInOne: 50,
   comeback: 60,
@@ -138,6 +145,7 @@ export const PARTY_BOX = {
 } as const;
 
 export const TRAPS = {
+  moving_platform: { travel: 2.2, period: 4, friction: 0.85 },
   ramp: { length: 2, width: 1, angle: 25 * DEG, height: 0.9326, sink: 0.015 },
   boost: { impulseSpeed: 6, maxSpeed: 16, cooldown: 0.35 },
   ice: { height: 0.02 },
@@ -165,6 +173,21 @@ export const TRAPS = {
 const solid = MATERIALS.trapSolid;
 
 export const TRAP_SPECS: Record<TrapId, TrapSpec> = {
+  wood_bridge: {
+    id: 'wood_bridge', name: 'Мост', hint: 'Соединяет берега над пропастью', category: 'helper',
+    footprint: { w: 3, d: 1.5 }, rotationStep: 1, pivotY: 0, hazardWeight: 0, effectRadius: 0, boxWeight: 1.3, lethal: false,
+    colliders: [{ role: 'solid', shape: { kind: 'box', hx: 1.5, hy: 0.1, hz: 0.75 }, offset: { x: 0, y: -0.1, z: 0 }, ...MATERIALS.ground }],
+  },
+  wood_wall: {
+    id: 'wood_wall', name: 'Стена', hint: 'От неё можно сыграть рикошетом', category: 'hazard',
+    footprint: { w: 2, d: 0.45 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.35, effectRadius: 0, boxWeight: 1, lethal: false,
+    colliders: [{ role: 'solid', shape: { kind: 'box', hx: 1, hy: 0.39, hz: 0.225 }, offset: { x: 0, y: 0.39, z: 0 }, ...MATERIALS.wall }],
+  },
+  moving_platform: {
+    id: 'moving_platform', name: 'Платформа', hint: 'Перевозит мяч через пропасть', category: 'helper',
+    footprint: { w: 2, d: 2 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.1, effectRadius: TRAPS.moving_platform.travel, boxWeight: 1, lethal: false,
+    colliders: [{ role: 'kinematic', shape: { kind: 'box', hx: 1, hy: 0.12, hz: 1 }, offset: { x: 0, y: -0.12, z: 0 }, restitution: 0.08, friction: TRAPS.moving_platform.friction }],
+  },
   spring_pad: {
     id: 'spring_pad', name: 'Батут', hint: 'Запускает мяч вверх и вперёд', category: 'helper',
     footprint: { w: 1, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.3, effectRadius: 0, boxWeight: 1, lethal: false,
@@ -180,7 +203,7 @@ export const TRAP_SPECS: Record<TrapId, TrapSpec> = {
   },
   spike_trap: {
     id: 'spike_trap', name: 'Шипы', hint: 'После вспышек вырастают шипы', category: 'hazard',
-    footprint: { w: 1, d: 1 }, rotationStep: 2, pivotY: 0, hazardWeight: 1, effectRadius: 0, boxWeight: 0.9, lethal: true,
+    footprint: { w: 1, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 1, effectRadius: 0, boxWeight: 0.9, lethal: true,
     colliders: [{
       role: 'sensor', shape: { kind: 'box', hx: TRAPS.spike_trap.halfWidth, hy: TRAPS.spike_trap.height / 2, hz: TRAPS.spike_trap.halfWidth },
       offset: { x: 0, y: TRAPS.spike_trap.height / 2, z: 0 }, restitution: 0, friction: 0,
@@ -188,22 +211,22 @@ export const TRAP_SPECS: Record<TrapId, TrapSpec> = {
   },
   ramp: {
     id: 'ramp', name: 'Трамплин', hint: 'Подбрасывает мяч в воздух', category: 'helper',
-    footprint: { w: 2, d: 1 }, rotationStep: 2, pivotY: 0, hazardWeight: 0.2, effectRadius: 0, boxWeight: 1.2, lethal: false,
+    footprint: { w: 2, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.2, effectRadius: 0, boxWeight: 1.2, lethal: false,
     colliders: [{ role: 'solid', shape: { kind: 'wedge', length: 2, height: TRAPS.ramp.height, width: 1 }, offset: { x: 0, y: -TRAPS.ramp.sink, z: 0 }, restitution: 0.3, friction: 0.42 }],
   },
   boost: {
     id: 'boost', name: 'Ускоритель', hint: 'Пинает мяч по стрелкам', category: 'helper',
-    footprint: { w: 2, d: 1 }, rotationStep: 2, pivotY: 0, hazardWeight: 0.3, effectRadius: 0, boxWeight: 1.2, lethal: false,
+    footprint: { w: 2, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.3, effectRadius: 0, boxWeight: 1.2, lethal: false,
     colliders: [{ role: 'sensor', shape: { kind: 'box', hx: 0.95, hy: 0.2, hz: 0.45 }, offset: { x: 0, y: 0.2, z: 0 }, restitution: 0, friction: 0 }],
   },
   ice: {
     id: 'ice', name: 'Лёд', hint: 'Мяч скользит и не тормозит', category: 'surface',
-    footprint: { w: 2, d: 2 }, rotationStep: 2, pivotY: 0, hazardWeight: 0.4, effectRadius: 0, boxWeight: 1, lethal: false,
+    footprint: { w: 2, d: 2 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.4, effectRadius: 0, boxWeight: 1, lethal: false,
     colliders: [{ role: 'sensor', shape: { kind: 'box', hx: 1, hy: 0.15, hz: 1 }, offset: { x: 0, y: 0.15, z: 0 }, restitution: 0.3, friction: 0.01 }],
   },
   glue: {
     id: 'glue', name: 'Клей', hint: 'Мяч вязнет', category: 'surface',
-    footprint: { w: 2, d: 2 }, rotationStep: 2, pivotY: 0, hazardWeight: 0.5, effectRadius: 0, boxWeight: 1, lethal: false,
+    footprint: { w: 2, d: 2 }, rotationStep: 1, pivotY: 0, hazardWeight: 0.5, effectRadius: 0, boxWeight: 1, lethal: false,
     colliders: [{ role: 'sensor', shape: { kind: 'box', hx: 1, hy: 0.15, hz: 1 }, offset: { x: 0, y: 0.15, z: 0 }, restitution: 0.05, friction: 0.42 }],
   },
   bumper: {
@@ -229,7 +252,7 @@ export const TRAP_SPECS: Record<TrapId, TrapSpec> = {
   },
   saw: {
     id: 'saw', name: 'Пила', hint: 'Пилит мячи насмерть', category: 'hazard',
-    footprint: { w: 2, d: 1 }, rotationStep: 2, pivotY: 0, hazardWeight: 1, effectRadius: 0, boxWeight: 0.9, lethal: true,
+    footprint: { w: 2, d: 1 }, rotationStep: 1, pivotY: 0, hazardWeight: 1, effectRadius: 0, boxWeight: 0.9, lethal: true,
     colliders: [{ role: 'kinematic', shape: { kind: 'cylinder', radius: TRAPS.saw.bladeRadius, hh: TRAPS.saw.bladeThickness / 2 }, offset: { x: 0, y: TRAPS.saw.bladeCenterY, z: 0 }, restitution: 0.3, friction: 0.2 }],
   },
   cannon: {

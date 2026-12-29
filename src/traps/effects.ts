@@ -1,3 +1,4 @@
+import {Vector3} from 'three';
 /**
  * Trap areas and forces as plain geometry. The simulation and the aim preview call the same functions,
  * so what the dotted line shows is what the ball does.
@@ -25,6 +26,11 @@ export function trapFrame(state: TrapState): TrapFrame {
 
 /** World point to trap space: x along forward, y above the surface, z along side. */
 export function toTrapSpace(trap: TrapFrame, p: Vec3): Vec3 {
+  if(trap.state.tilt){
+    const {x,y,z,w}=trap.state.tilt;
+    const point=new Vector3().copy(p).sub(trap.state.position).applyQuaternion({x:-x,y:-y,z:-z,w});
+    return {x:point.x,y:point.y,z:point.z};
+  }
   const dx = p.x - trap.state.position.x;
   const dz = p.z - trap.state.position.z;
   return {
@@ -36,6 +42,10 @@ export function toTrapSpace(trap: TrapFrame, p: Vec3): Vec3 {
 
 export function fromTrapSpace(trap: TrapFrame, local: Vec3): Vec3 {
   const { position } = trap.state;
+  if(trap.state.tilt){
+    const {x,y,z}=new Vector3().copy(local).applyQuaternion(trap.state.tilt).add(position);
+    return {x,y,z};
+  }
   return {
     x: position.x + local.x * trap.forward.x + local.z * trap.side.x,
     y: position.y + local.y,

@@ -1,3 +1,4 @@
+import { placementPose, trapPosition } from '../core/BuildGrid';
 import { BotController } from '../ai/BotController';
 import { AssetFactory } from '../assets/AssetFactory';
 import { SoundEngine } from '../audio/SoundEngine';
@@ -75,6 +76,8 @@ export class GameApp {
       this.ghosts,
       () => sound.play('rotate'),
     );
+    this.net.onCursor = c => ui.partyCursor(c);
+    ui.onCursor = c => this.net.sendCursor(c);
     ui.onIntent((intent) => this.intent(intent));
     const options = { signal: this.abort.signal, capture: true };
     const unlock = () => {
@@ -341,7 +344,11 @@ export class GameApp {
       const m = engine.state,
         player = m.players.find((p) => p.id === a.playerId);
       if (m.phase !== 'BUILD_PHASE' || player?.card?.trapId !== a.trapId || player.buildDone) return;
+      const course=engine.physics.course!;
+      const y=trapPosition(course,a.trapId,a.cell,a.rot,m.traps,a.elevation).y;
+      const {tilt,floating}=placementPose(course,m.traps,a.trapId,a.cell,a.rot,y);
       const ghost: GhostView = {
+        elevation:a.elevation, y, tilt, floating,
         playerId: a.playerId,
         trapId: a.trapId,
         rot: a.rot,
@@ -434,12 +441,13 @@ export class GameApp {
         spectatingId: controls.spectatingId,
         aimPower01: controls.aimPower01,
         canShoot: engine.canShoot(this.id),
+        elevation:controls.elevation,
         placeError: controls.placeError,
       });
     }
     scene.render(frame, (uid) => {
       const trap = match.traps.find((t) => t.uid === uid);
-      return trap ? trapMotion(trap.trapId, frame.roundTime) : null;
+      return trap ? trapMotion(trap.trapId, match.phase==='BUILD_PHASE' && trap.trapId==='moving_platform'?0:frame.roundTime) : null;
     });
     this.feedback.tick(match, frame);
   }

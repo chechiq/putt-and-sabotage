@@ -1,7 +1,8 @@
+import { getSurfaceHeightAt, structureHeight } from '../core/BuildGrid';
 /** Course plus placed objects as 2D geometry: ground height, obstacles and open edges without touching Rapier. */
-import { BALL, COURSE, MATERIALS, TRAP_SPECS, TRAPS } from '../constants';
+import { BALL, COURSE, MATERIALS, TRAP_SPECS } from '../constants';
 import type { CourseDefinition, SurfaceType, TrapState, Vec2, Vec3 } from '../types';
-import { inFlatZone, toTrapSpace, trapFrame, type TrapFrame } from '../traps/effects';
+import { inFlatZone, trapFrame, type TrapFrame } from '../traps/effects';
 
 /** Upright obstacle: an oriented rectangle, or a circle when `radius` is set. */
 export interface Obstacle {
@@ -66,31 +67,24 @@ export class Terrain {
   readonly hasSlopes: boolean;
   readonly lowestY: number;
   readonly course: CourseDefinition;
-  private readonly ramps: readonly TrapFrame[];
+  time = 0;
+  private readonly decks: readonly TrapState[];
   private readonly overlays: readonly TrapFrame[];
 
   constructor(course: CourseDefinition, traps: readonly TrapState[]) {
     this.course = course;
     this.traps = traps.map(trapFrame);
-    this.ramps = this.traps.filter((t) => t.state.trapId === 'ramp');
+    this.decks = traps.filter(t=>['ramp','wood_bridge','moving_platform'].includes(t.trapId));
     this.overlays = this.traps.filter((t) => t.state.trapId === 'ice' || t.state.trapId === 'glue');
     this.walls = course.walls.map(wallObstacle);
     this.obstacles = [...this.walls, ...this.traps.flatMap(trapObstacles)];
     this.openEdges = course.exposedEdges ?? findOpenEdges(course, this.walls);
-    this.hasSlopes = this.ramps.length > 0 || course.noBuildZones.length > 0;
+    this.hasSlopes = this.decks.length>0 || course.id==='bastion' || course.id==='coliseum';
     this.lowestY = Math.min(...course.surfaceMeshes.map((m) => m.y));
   }
 
-  /** Course surface plus ramp tops. null means void. */
-  groundHeight(x: number, z: number): number | null {
-    let height = this.course.getSurfaceHeightAt(x, z);
-    for (const ramp of this.ramps) {
-      const p = toTrapSpace(ramp, { x, y: 0, z });
-      if (Math.abs(p.x) > TRAPS.ramp.length / 2 || Math.abs(p.z) > TRAPS.ramp.width / 2) continue;
-      const top = ramp.state.position.y - TRAPS.ramp.sink + TRAPS.ramp.height * (p.x / TRAPS.ramp.length + 0.5);
-      if (height === null || top > height) height = top;
-    }
-    return height;
+  groundHeight(x:number,z:number,time=this.time,ceiling=Infinity):number|null{
+    return getSurfaceHeightAt(this.course,this.decks,x,z,time,ceiling);
   }
 
   /** Ice or glue under a ball at this position, null when there is none. */
@@ -103,10 +97,10 @@ export class Terrain {
     return this.overlays.find((t) => inFlatZone(t, ball)) ?? null;
   }
 
-  surfaceTypeAt(x: number, z: number): SurfaceType | null {
-    const y = this.course.getSurfaceHeightAt(x, z);
+  surfaceTypeAt(x: number, z: number, ceiling=Infinity): SurfaceType | null {
+    const y = this.groundHeight(x,z,this.time,ceiling);
     if (y === null) return null;
-    return this.overlayAt({ x, y: y + BALL.radius, z }) ?? this.course.getBaseSurfaceAt(x, z);
+    return this.overlayAt({ x, y: y + BALL.radius, z }) ?? (this.decks.some(t=>structureHeight(t,x,z,this.time)===y)?'wood':this.course.getBaseSurfaceAt(x,z));
   }
 
   distanceToOpenEdge(x: number, z: number): number {
@@ -141,7 +135,7 @@ function wallObstacle(w: CourseDefinition['walls'][number]): Obstacle {
 
 function trapObstacles(trap: TrapFrame): Obstacle[] {
   const { state } = trap;
-  if (state.trapId === 'ramp') return [];
+  if (state.trapId === 'ramp' || state.trapId === 'wood_bridge') return [];
   const result: Obstacle[] = [];
   for (const c of TRAP_SPECS[state.trapId].colliders) {
     if (c.role !== 'solid' || (c.shape.kind !== 'box' && c.shape.kind !== 'cylinder')) continue;

@@ -1,6 +1,7 @@
-import { BOTS, RULES, SHOT, TRAPS, TRAP_SPECS } from '../constants';
+import { botPlan } from '../core/PartyBox';
+import { layerOf, BOTS, RULES, SHOT, TRAPS, TRAP_SPECS } from '../constants';
 import { cellFromPoint, clamp, createRng, dist2D } from '../core/shared';
-import { bombTargets } from '../core/BuildGrid';
+import { bombTargets, getSurfaceHeightAt } from '../core/BuildGrid';
 import type {
   BallState,
   BotContext,
@@ -62,7 +63,7 @@ export class BotController implements IBotController {
       this.rng = createRng(m.config.seed ^ Math.imul(m.round * 7 + slot + 1, 0x9e3779b1));
       this.wait =
         m.phase === 'PARTY_BOX'
-          ? 1.5 + slot * 0.95 + this.rng.range(0, 0.8)
+          ? botPlan(m,slot).delay
           : m.phase === 'BUILD_PHASE'
             ? 3 + slot * 0.78 + this.rng.range(0, 1.3)
             : reaction * (0.9 + slot * 0.7 + this.rng.range(0, 0.4));
@@ -70,20 +71,8 @@ export class BotController implements IBotController {
     this.wait -= dt;
     const playerId = p.id;
     if (m.phase === 'PARTY_BOX' && !p.card && this.wait <= 0) {
-      const cards = m.cards
-        .filter((c) => !c.takenBy)
-        .map((c) => {
-          const spec = TRAP_SPECS[c.trapId];
-          let weight =
-            this.rng.next() +
-            (this.persona === 'troll' ? spec.hazardWeight : this.persona === 'sniper' ? -spec.hazardWeight : 0);
-          if (difficulty==='hard' && ['fan','piston','saw','spike_trap','blackhole'].includes(c.trapId)) weight += 1.4;
-          if (c.trapId === 'bomb') weight += m.traps.length ? (m.impassableStreak ? 3 : 0.3) : -5;
-          if (c.trapId === 'gold_coin' && m.players.some((q) => q.score > p.score)) weight += 1.3;
-          return { weight, c };
-        })
-        .sort((a, b) => b.weight - a.weight);
-      return cards.length ? [{ type: 'pick', playerId, cardUid: cards[0].c.uid }] : [];
+      const cardUid = botPlan(m,slot).cardUid;
+      return cardUid ? [{type:'pick',playerId,cardUid}]:[];
     }
     if (m.phase === 'BUILD_PHASE' && p.card && !p.buildDone) return this.build(dt, ctx, p, p.card.trapId);
     if ((m.phase !== 'PLAY_PHASE' && m.phase !== 'TIEBREAKER') || p.retired || p.finished) return [];
@@ -152,6 +141,28 @@ export class BotController implements IBotController {
           !match.traps.some((o) => o.pairUid === t.pairUid && o.portalRole === 'orange'),
       );
     const route = course.waypoints;
+    const deck = trapId==='wood_bridge' || trapId==='moving_platform';
+    const structures=match.traps.filter(t=>t.trapId==='wood_bridge'||t.trapId==='ramp');
+    const attach=layerOf(trapId)==='prop' && !exit && structures.length && this.rng.next()<({chill:.24,normal:.55,hard:.82}[match.config.difficulty]);
+    // Extend exposed lips towards another deck. A second bridge can finish a wide crossing.
+    const options:{x:number;z:number;rot:RotStep}[]=[];
+    if(deck){
+      if(course.id==='islands'){
+        for(const z of this.rng.pick([[-2,3],[3,-2]]))for(const x of trapId==='moving_platform'?[0]:[-.5, .5, 2.5,-2.5])
+          options.push({x,z,rot:0});
+      }else if(course.id==='fork'){
+        for(const x of [-4,4,0,-2,2])options.push({x,z:0,rot:2});
+      }else if(course.id==='meadow')options.push({x:3,z:4,rot:2},{x:0,z:2.5,rot:0});
+      else if(course.id==='bastion')options.push({x:9,z:2,rot:2},{x:-10,z:10,rot:0});
+      else options.push({x:-6,z:6,rot:1},{x:6,z:-6,rot:1});
+    }
+    if(attach)for(const t of structures)options.push({...t.position,rot:t.rot});
+    for(const point of options){
+      const {rot}=point;
+      const cell=cellFromPoint(trapId,point,rot);
+      const ghost={type:'ghost' as const,playerId,trapId,rot,cell};
+      if(ctx.validatePlacement(ghost).ok){this.ghost=ghost;return [ghost];}
+    }
     const anchors = route.filter((w) => w.tags.includes('choke'));
     const combo = match.config.difficulty === 'hard' && ['fan','piston'].includes(trapId)
       ? match.traps.find(t => ['saw','blackhole','spike_trap'].includes(t.trapId)) : undefined;
@@ -163,10 +174,11 @@ export class BotController implements IBotController {
     for (let i = 0; i < 32; i++) {
       const radius = i < 10 ? 1.6 : 5;
       const point = { x: anchor.x + this.rng.range(-radius, radius), z: anchor.z + this.rng.range(-radius, radius) };
-      if (course.getSurfaceHeightAt(point.x, point.z) === null) continue;
+      if (getSurfaceHeightAt(course,match.traps,point.x,point.z) === null) continue;
       const target = course.id === 'bastion' && point.z < 3 ? route[3] : course.cup;
       let yaw = -angleTo(point, target);
-      if (combo) yaw = -angleTo(point,combo.position);
+      if (trapId==='wood_wall') yaw+=this.rng.pick([-1,1])*Math.PI/4;
+      else if (combo) yaw = -angleTo(point,combo.position);
       else if (trapId === 'fan' || trapId === 'piston') yaw = point.z > 0 ? -Math.PI / 2 : Math.PI / 2;
       if (course.id === 'islands' && (trapId === 'ramp' || trapId === 'cannon')) yaw = 0;
       const step = TRAP_SPECS[trapId].rotationStep;

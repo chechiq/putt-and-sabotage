@@ -1,9 +1,14 @@
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BALL, CUP, tauntLines, TRAPS } from '../constants';
-import { createRng, yawOf, forwardOf, rotatedFootprint } from '../core/shared';
-import { trapPosition } from '../core/BuildGrid';
+import { BALL, BUILD_MARGIN, CUP, GRID_STEP, layerOf, tauntLines, TRAPS, TRAP_SPECS } from '../constants';
+import { yawOf, forwardOf } from '../core/shared';
+import { deckHeight, getSurfaceHeightAt, structureHeight, trapPosition } from '../core/BuildGrid';
+import { lightCourse } from '../assets/Atmosphere';
 import { trapMotion } from '../traps/motion';
 import type {
   AimView, BallModel, CameraMode, CourseDefinition, CourseModel, GhostView, IAssetFactory,
@@ -17,8 +22,12 @@ interface BallVisual {
   model: BallModel;
   trail: SpeedTrail;
   turboUntil: number;
+  squashUntil: number;
+  nextSpray: number;
   shadow: T.Mesh<T.CircleGeometry,T.MeshBasicMaterial>;
 }
+const facingZ = new T.Vector3(0,0,1);
+const slopeNormal = new T.Vector3();
 interface Placed {
   model: TrapModel;
   state: TrapState;
@@ -76,23 +85,36 @@ function tintObjects(root: T.Object3D, mat: T.Material): () => void {
   return () => { for (const [obj,original] of saved) obj.material = original; };
 }
 
-function makeClouds(): T.InstancedMesh {
-  const rng = createRng(3494);
-  const clouds = new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
-    new T.MeshStandardMaterial({color:0xffffff,flatShading:true,emissive:0x9fc3ec,emissiveIntensity:.75}), 168);
-  const puff = new T.Object3D();
-  for (let i=0;i<24;i++) {
-    const a = i * Math.PI / 12;
-    const r = rng.range(14,48);
-    const y = rng.range(-15,-6);
-    for (let j=0;j<7;j++) {
-      puff.position.set(Math.sin(a)*r + (j-3)*1.25, y + rng.next(), Math.cos(a)*r+rng.range(-1,1));
-      puff.scale.set(2.4, rng.range(1,2.4)*(1-Math.abs(j-3)*.14), 2);
-      puff.updateMatrix();
-      clouds.setMatrixAt(i*7+j, puff.matrix);
-    }
-  }
-  return clouds;
+/** Keep diffuse clouds and sunlit turf out of the bloom buffer, without a
+ * second geometry pass. Saturated HDR accents retain their blue/red glow. */
+function postFX(renderer:T.WebGLRenderer, scene:T.Scene, camera:T.Camera) {
+  const composer = new EffectComposer(renderer);
+  const bloom = new UnrealBloomPass(renderer.getSize(new T.Vector2()),.28,.35,.88);
+  const high = bloom.materialHighPassFilter;
+  high.fragmentShader = high.fragmentShader.replace('float v = luminance( texel.xyz );', `
+    float peak = max(max(texel.r,texel.g),texel.b);
+    float chroma = peak-min(min(texel.r,texel.g),texel.b);
+    float v = max(luminance(texel.xyz),peak*.69)*smoothstep(1.13,1.42,peak)*smoothstep(.2,.6,chroma);
+  `);
+  composer.addPass(new RenderPass(scene,camera));
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  return composer;
+}
+
+function orient(root:T.Object3D, pose:TrapState|GhostView) {
+  if(pose.tilt) root.quaternion.copy(pose.tilt);
+  else root.rotation.set(0,yawOf(pose.rot),0);
+  const frame=root.getObjectByName('hover-frame');
+  if(frame) frame.visible = !!pose.floating;
+}
+
+function ballFinish({body}:BallModel, quality:Quality) {
+  if (!(body instanceof T.Mesh && body.material instanceof T.MeshPhysicalMaterial)) return;
+  const finish = quality==='low'?0:.7;
+  if (body.material.clearcoat===finish) return;
+  body.material.clearcoat=finish;
+  body.material.needsUpdate=true;
 }
 
 export class SceneManager implements ISceneManager {
@@ -101,7 +123,7 @@ export class SceneManager implements ISceneManager {
   private readonly camera = new CameraController();
   private readonly ray = new T.Raycaster();
   private readonly aim = new AimVisualizer();
-  private readonly clouds = makeClouds();
+  private composer?: EffectComposer;
   private readonly red = new T.MeshBasicMaterial({ color:0xff2e43, toneMapped:false });
   private renderer!: T.WebGLRenderer;
   private environment!: T.WebGLRenderTarget;
@@ -120,7 +142,9 @@ export class SceneManager implements ISceneManager {
   private readonly players = new Map<string,PlayerProfile>();
   private readonly balls = new Map<string,BallVisual>();
   private readonly placed = new Map<string,Placed>();
+  private traps: readonly TrapState[] = [];
   private readonly ghosts = new Map<string,Ghost>();
+  private buildFocus?: Vec3;
   private readonly pucks: T.Object3D[] = [];
   private readonly podium = new T.Group();
   private readonly facing = new T.Mesh(new T.ShapeGeometry(new T.Shape([
@@ -145,6 +169,7 @@ export class SceneManager implements ISceneManager {
     container.append(renderer.domElement);
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = .92;
+    renderer.info.autoReset = false;
     renderer.shadowMap.type = T.PCFShadowMap;
     const room = new RoomEnvironment();
     const pmrem = new T.PMREMGenerator(renderer);
@@ -168,7 +193,7 @@ export class SceneManager implements ISceneManager {
     this.facing.renderOrder=10;
     this.scene.add(this.facing);
     this.scene.add(this.sky, this.sun, this.flag, new T.HemisphereLight(0xe9f9ff,0xffd5a5,1.25),
-      this.clouds, this.aim.root, this.fx.root, this.podium);
+      this.aim.root, this.fx.root, this.podium);
     if ('createCrate' in assets && typeof assets.createCrate === 'function') {
       const crate: T.Object3D = assets.createCrate();
       this.crate = crate;
@@ -198,6 +223,7 @@ export class SceneManager implements ISceneManager {
     this.island.root.updateMatrixWorld(true);
     this.flag.position.copy(course.cup);
     this.camera.load(course);
+    lightCourse(course.id,this.scene,this.sun,this.sky);
   }
 
   setSurfaceSampler(sample: CourseDefinition['getSurfaceHeightAt']): void {
@@ -220,17 +246,19 @@ export class SceneManager implements ISceneManager {
     for (const p of players) {
       this.players.set(p.id,p);
       const model = this.assets.createBall(p);
+      ballFinish(model,this.quality);
       const shadow = new T.Mesh(new T.CircleGeometry(.21,24),
         new T.MeshBasicMaterial({color:0x153539,transparent:true,opacity:.35,depthWrite:false}));
-      shadow.rotation.x = -Math.PI/2;
       model.root.visible = shadow.visible = false;
       const trail = new SpeedTrail();
       this.scene.add(model.root,shadow,trail.mesh);
-      this.balls.set(p.id,{model,trail,shadow,turboUntil:0});
+      this.balls.set(p.id,{model,trail,shadow,turboUntil:0,squashUntil:0,nextSpray:0});
     }
   }
 
   setTraps(traps: readonly TrapState[]): void {
+    this.traps = traps;
+    this.camera.setTraps(traps);
     for (const [uid, obj] of this.placed) {
       if (traps.some(t=>t.uid===uid)) continue;
       obj.restore?.();
@@ -246,9 +274,19 @@ export class SceneManager implements ISceneManager {
       const color = this.players.get(state.ownerId)?.color ?? '#ffffff';
       const model = this.assets.createTrap(state.trapId,color,state.portalRole);
       model.root.position.copy(state.position);
-      model.root.rotation.y = yawOf(state.rot);
+      orient(model.root,state);
       this.scene.add(model.root);
       this.placed.set(state.uid,{state,model});
+    }
+    // A bomb can remove the bridge while sparing its end props. A passing
+    // platform also shouldn't leave them without their support bracket.
+    const fixed = traps.filter(t=>t.trapId!=='moving_platform');
+    for (const {state,model} of this.placed.values()) {
+      if (layerOf(state.trapId)!=='prop') continue;
+      const {x,y,z}=state.position;
+      const below = getSurfaceHeightAt(this.course,fixed,x,z,0,y+.01);
+      const frame=model.root.getObjectByName('hover-frame');
+      if(frame) frame.visible = below===null || y-below>.01;
     }
   }
 
@@ -273,32 +311,33 @@ export class SceneManager implements ISceneManager {
       if (!g) {
         const model = this.assets.createTrap(v.trapId,v.color,v.portalRole);
         const {tint,restore}=ghostMaterials(model.root);
-        const base = new T.Mesh(new T.PlaneGeometry(.96,.96),
+        const base = new T.Mesh(new T.PlaneGeometry(.98,.98).rotateX(-Math.PI/2),
           new T.MeshBasicMaterial({transparent:true,opacity:.38,depthWrite:false,toneMapped:false}));
-        base.rotation.x = -Math.PI/2;
         g = {trapId:v.trapId,key:v.trapId+v.portalRole, model, tint, restore, base};
         this.scene.add(base,model.root);
         this.ghosts.set(v.playerId,g);
       }
-      const pos = trapPosition(this.course,v.trapId,v.cell,v.rot);
-      const size = rotatedFootprint(v.trapId,v.rot);
+      const pos = trapPosition(this.course,v.trapId,v.cell,v.rot,this.traps,v.elevation);
+      if(v.y!==undefined) pos.y = v.y;
+      const {w,d} = TRAP_SPECS[v.trapId].footprint;
       const color = v.valid===null?v.color:v.valid?'#3eff7e':'#ff2a42';
       g.tint(color);
       g.base.visible = v.valid !== null;
       g.base.material.color.set(color);
       g.base.position.copy(pos);
       g.base.position.y += .045;
-      g.base.scale.set(size.x,size.z,1);
+      g.base.scale.set(w,1,d);
       g.model.root.position.copy(pos);
       g.model.root.position.y += .06;
-      g.model.root.rotation.y = yawOf(v.rot);
+      orient(g.model.root,v);
+      g.base.quaternion.copy(g.model.root.quaternion);
       if (v.valid!==null) {
         focus = pos;
-        if (['boost','ramp','portal','fan','cannon','piston','spring_pad'].includes(v.trapId)) {
+        if (['moving_platform','boost','ramp','portal','fan','cannon','piston','spring_pad'].includes(v.trapId)) {
           this.facing.visible=true;
           this.facing.position.copy(pos);
           this.facing.position.y+=.16;
-          this.facing.rotation.y=yawOf(v.rot);
+          this.facing.quaternion.copy(g.model.root.quaternion);
         }
         if (v.portalRole==='orange') {
           for (const {state} of this.placed.values()) {
@@ -307,7 +346,10 @@ export class SceneManager implements ISceneManager {
         }
       }
     }
-    this.overlay?.cursor(focus,entry);
+    this.buildFocus=focus??undefined;
+    this.overlay?.cursor(focus,
+      focus ? getSurfaceHeightAt(this.course,this.traps,focus.x,focus.z) : null,
+      focus ? deckHeight(this.course,focus.x,focus.z) : 0,entry);
   }
 
   highlightTraps(uids: readonly string[]): void {
@@ -318,6 +360,7 @@ export class SceneManager implements ISceneManager {
   }
   showBuildZones(visible: boolean): void { if (this.overlay) this.overlay.root.visible = visible; }
   setAim(aim: AimView | null): void { this.aim.set(aim); }
+  strike(): void { this.aim.strike(); }
   setCameraMode(mode: CameraMode, targetId: string|null = null): void {
     if (mode!==this.camera.mode) this.modeTime = this.time;
     this.camera.setMode(mode,targetId);
@@ -337,14 +380,37 @@ export class SceneManager implements ISceneManager {
     return this.cast(clientX,clientY).ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-y),new T.Vector3());
   }
   pickSurface(x: number,y: number): Vec3|null {
-    const hit = this.cast(x,y).intersectObjects(this.surfaces,true)[0];
-    return hit?.point ?? null;
+    const caster = this.cast(x,y), ray = caster.ray;
+    let best = caster.intersectObjects(this.surfaces,true)[0]?.point;
+    // Intersect the actual play planes, ignoring decorative trims and flags.
+    // Build uses the platform's neutral pose, just like host validation.
+    const floor = new T.Plane(), p = new T.Vector3(), normal = new T.Vector3();
+    for (const t of this.traps) {
+      if (!['wood_bridge','moving_platform','ramp'].includes(t.trapId)) continue;
+      normal.set(0,1,0);
+      p.copy(t.position);
+      if (t.trapId==='ramp') {
+        const f=forwardOf(t.rot), slope=TRAPS.ramp.height/TRAPS.ramp.length;
+        normal.set(-f.x*slope,1,-f.z*slope).normalize();
+        p.y+=TRAPS.ramp.height/2-TRAPS.ramp.sink;
+      }
+      floor.setFromNormalAndCoplanarPoint(normal,p);
+      if (!ray.intersectPlane(floor,p) || structureHeight(t,p.x,p.z,0)===null) continue;
+      if (!best || p.distanceToSquared(ray.origin)<best.distanceToSquared(ray.origin)) best=p.clone();
+    }
+    if (best) return best;
+    floor.set(normal.set(0,1,0),0);
+    if (!ray.intersectPlane(floor,p)) return null;
+    floor.constant = -deckHeight(this.course,p.x,p.z);
+    if (!ray.intersectPlane(floor,p)) return null;
+    const {minX,minZ,maxX,maxZ}=this.course.bounds, margin=BUILD_MARGIN+GRID_STEP/2;
+    return p.x>=minX-margin && p.x<=maxX+margin && p.z>=minZ-margin && p.z<=maxZ+margin ? p : null;
   }
   pickTrap(x: number,y: number): string|null {
     const ray = this.cast(x,y);
     let id: string|null = null, nearest = Infinity;
     for (const [uid,{model}] of this.placed) {
-      const hit = ray.intersectObject(model.root,true)[0];
+      const hit = ray.intersectObject(model.root,true).find(({object})=>object.visible);
       if (hit && hit.distance < nearest) {
         nearest = hit.distance;
         id = uid;
@@ -371,6 +437,7 @@ export class SceneManager implements ISceneManager {
       block.position.set(x,h/2,0);
       block.castShadow=block.receiveShadow=true;
       const model = this.assets.createBall(p);
+      ballFinish(model,this.quality);
       model.root.scale.setScalar(3.2);
       model.root.position.set(x,h+BALL.radius*3.2,0);
       this.winners.push(model);
@@ -395,6 +462,7 @@ export class SceneManager implements ISceneManager {
         break;
       case 'impact':
         fx.burst(e.position,e.strength>.57?'spark':'grass',5+e.strength*21);
+        if (e.strength>.43) this.squash(e.position,.75);
         if (e.strength>.7) {
           this.hitStop = .04;
           camera.impact(e.strength*.64);
@@ -421,6 +489,7 @@ export class SceneManager implements ISceneManager {
         const trap = this.placed.get(e.trapUid);
         trap?.model.pulse();
         if (trap?.state.trapId==='boost') this.turbo(trap.state.position);
+        if (trap?.state.trapId==='bumper') this.squash(trap.state.position,1.04);
         break;
       }
       case 'confetti': fx.burst(e.position,'confetti',100); break;
@@ -439,24 +508,45 @@ export class SceneManager implements ISceneManager {
     }
   }
 
+  private squash(at:Vec3,radius:number) {
+    for (const ball of this.balls.values())
+      if (ball.model.root.position.distanceTo(at)<radius) ball.squashUntil=this.time+.14;
+  }
+
+  private releaseFX() {
+    if (!this.composer) return;
+    for (const pass of this.composer.passes) pass.dispose();
+    this.composer.dispose();
+    this.composer=undefined;
+  }
+
   setQuality(quality: Quality): void {
-    this.quality = quality;
     if (!this.renderer) return;
-    const size = quality==='high'?2048:1024;
+    if (this.quality!==quality) this.releaseFX();
+    this.quality = quality;
+    const size = {low:512, medium:1024, high:2048}[quality];
     if (this.sun.shadow.mapSize.x!==size) {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
       this.sun.shadow.mapSize.set(size,size);
     }
-    this.renderer.shadowMap.enabled = quality!=='low';
+    this.renderer.shadowMap.enabled = true;
     this.fx.quality = quality;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, {low:.8,medium:1.25,high:2}[quality]));
+    for (const {model} of this.balls.values()) ballFinish(model,quality);
+    for (const model of this.winners) ballFinish(model,quality);
+    if (quality!=='low' && !this.composer) {
+      const composer = this.composer = postFX(this.renderer,this.scene,this.camera.camera);
+      if (quality==='high') {
+        composer.renderTarget1.samples=composer.renderTarget2.samples=Math.min(this.renderer.capabilities.maxSamples,4);
+      }
+    }
   }
 
   private moveBalls(frame: RenderFrame): void {
     const active = frame.phase==='PLAY_PHASE' || frame.phase==='TIEBREAKER';
     const local = frame.balls.find(b=>b.playerId===frame.localPlayerId);
-    this.aim.updateHop(active ? local : undefined,this.time);
+    this.aim.update(active ? local : undefined,this.time,frame.dt);
     let raise = false;
     for (const [id,obj] of this.balls) {
       const {model,trail,shadow} = obj;
@@ -469,13 +559,27 @@ export class SceneManager implements ISceneManager {
         p.x-local.position.x,p.y-local.position.y,p.z-local.position.z)<.025) continue;
       model.root.visible = true;
       model.root.position.copy(p);
+      const amount = Math.max(0,obj.squashUntil-this.time)/.14;
+      const squash = .18*amount*Math.cos((1-amount)*Math.PI*1.6);
+      const expand = 1/Math.sqrt(1-squash);
+      model.root.scale.set(expand,1-squash,expand);
+      if (ball.grounded) model.root.position.y -= BALL.radius*squash;
       model.body.quaternion.copy(ball.rotation);
       const blend = 1-Math.exp(-11*frame.dt);
       model.hat.rotation.z += (v.x*.019-model.hat.rotation.z)*blend;
       model.hat.rotation.x += (-v.z*.019-model.hat.rotation.x)*blend;
-      const ground = this.sampler?.(p.x,p.z) ?? this.course.getSurfaceHeightAt(p.x,p.z);
+      const heightAt = (x:number,z:number) => getSurfaceHeightAt(this.course,this.traps,x,z,frame.roundTime,p.y);
+      const sampled = this.sampler?.(p.x,p.z);
+      const ground = sampled!==null && sampled!==undefined && sampled<=p.y ? sampled : heightAt(p.x,p.z);
       if (ground!==null) {
         const altitude = Math.max(0,p.y-ground-BALL.radius);
+        const height = (x:number,z:number) => {
+          const sample = heightAt(x,z);
+          return sample!==null && Math.abs(sample-ground)<.1 ? sample : ground;
+        };
+        slopeNormal.set(height(p.x-.05,p.z)-height(p.x+.05,p.z),.1,
+          height(p.x,p.z-.05)-height(p.x,p.z+.05)).normalize();
+        shadow.quaternion.setFromUnitVectors(facingZ,slopeNormal);
         shadow.visible = true;
         shadow.position.set(p.x,ground+.018,p.z);
         shadow.material.opacity = .39 / (1 + altitude*1.6);
@@ -483,7 +587,12 @@ export class SceneManager implements ISceneManager {
       }
       const d = Math.hypot(p.x-this.course.cup.x,p.z-this.course.cup.z);
       if (d<CUP.flagRiseDistance) raise = true;
-      trail.update(p,this.players.get(id)!.color,Math.hypot(v.x,v.z)>4.5,obj.turboUntil>this.time);
+      const speed = Math.hypot(v.x,v.z);
+      if (ball.grounded && ball.surface==='grass' && speed>5 && this.time>=obj.nextSpray) {
+        this.fx.burst({x:p.x,y:p.y-BALL.radius,z:p.z},'grass',3,{x:-v.x*.16,y:0,z:-v.z*.16});
+        obj.nextSpray=this.time+.06;
+      }
+      trail.update(p,this.players.get(id)!.color,speed>4.5,obj.turboUntil>this.time,ball.teleportSeq);
     }
     this.flag.position.y += (this.course.cup.y+(raise?1.4:0)-this.flag.position.y)*(1-Math.exp(-frame.dt*10));
     this.flag.userData.update?.(this.time);
@@ -519,21 +628,27 @@ export class SceneManager implements ISceneManager {
       this.width = w;
       this.height = h;
       this.renderer.setSize(w,h,false);
+      this.composer?.setSize(w,h);
     }
     const t = this.time;
     this.camera.update(frame,t,w/h);
     const camera = this.camera.camera;
-    const focus = phase==='PLAY_PHASE'||phase==='TIEBREAKER'
+    const focus = phase==='BUILD_PHASE' ? this.buildFocus : phase==='PLAY_PHASE'||phase==='TIEBREAKER'
       ? frame.balls.find(b=>b.playerId===this.camera.target)?.position : undefined;
     this.island?.root.userData.clearView(camera.position,focus);
     this.sky.position.copy(camera.position);
-    this.clouds.rotation.y = .012*t;
     this.island?.update(t);
     this.overlay?.update(t);
     this.moveBalls(frame);
     for (const g of this.ghosts.values()) g.model.update(trapMotion(g.trapId,frame.roundTime),frame.roundTime);
     for (const [uid,{model,state}] of this.placed) {
-      model.update(motion(uid)??trapMotion(state.trapId,frame.roundTime),frame.roundTime);
+      const pose = motion(uid)??trapMotion(state.trapId,frame.roundTime);
+      if(state.trapId==='moving_platform') {
+        const f = forwardOf(state.rot);
+        const dx = phase==='BUILD_PHASE' ? 0 : pose.offset;
+        model.root.position.set(state.position.x+dx*f.x,state.position.y,state.position.z+dx*f.z);
+      }
+      model.update(pose,frame.roundTime);
       if (t<this.nextAmbient) continue;
       if (state.trapId==='fan') {
         const f = forwardOf(state.rot);
@@ -554,7 +669,9 @@ export class SceneManager implements ISceneManager {
       this.fx.burst({x:Math.cos(t*4)*2.8,y:4,z:0},'confetti',52);
     }
     this.fx.update(dt,camera,w,h);
-    this.renderer.render(this.scene,camera);
+    this.renderer.info.reset();
+    if (this.composer) this.composer.render(dt);
+    else this.renderer.render(this.scene,camera);
   }
 
   getStats() {
@@ -571,7 +688,7 @@ export class SceneManager implements ISceneManager {
     this.island?.dispose();
     this.fx.dispose();
     this.aim.dispose();
-    release(this.clouds);
+    this.releaseFX();
     release(this.facing);
     this.red.dispose();
     this.environment.dispose();

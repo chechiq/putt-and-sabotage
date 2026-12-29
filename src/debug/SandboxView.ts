@@ -5,6 +5,7 @@ import { clamp, footprintCenter, yawOf } from '../core/shared';
 import type { AimPreview, BallState, Cell, ColliderShape, CourseDefinition, PuckState, RotStep, TrapId, TrapMotion, TrapState, Vec2, Vec3 } from '../types';
 
 const TRAP_COLORS: Record<TrapId, number> = {
+  wood_bridge:0xca8743, wood_wall:0xa75a23, moving_platform:0x18aabb,
   ramp: 0xc98a4b, boost: 0x35d0ff, ice: 0xbfeaff, glue: 0xe0a020, bumper: 0xff4d6d, fan: 0x8fa7c4, windmill: 0xd94f3a,
   saw: 0xc9ced6, cannon: 0x4a4f63, portal: 0x3f7bff, blackhole: 0x5b2a9d, gold_coin: 0xffd23f, bomb: 0x222222,
   spring_pad: 0x12dba7, piston: 0xf54544, spike_trap: 0xe58912,

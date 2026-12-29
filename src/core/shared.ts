@@ -1,5 +1,5 @@
 /** Pure helpers shared by every module: seeded RNG and grid maths. Owned by the lead. */
-import { TRAP_SPECS } from '../constants';
+import { GRID_STEP, TRAP_SPECS } from '../constants';
 import type { Cell, Rng, RotStep, TrapId, Vec2, Vec3 } from '../types';
 
 /** mulberry32: the only source of randomness in the simulation and rules. */
@@ -37,29 +37,19 @@ export function forwardOf(rot: RotStep): Vec2 {
   return { x: Math.cos(yaw), z: -Math.sin(yaw) };
 }
 
-/** Footprint in cells after rotation. 1x1 objects ignore rotation. */
-export function rotatedFootprint(trapId: TrapId, rot: RotStep): { x: number; z: number } {
+/** Axis-aligned extent in metres, including diagonal rotations. */
+export function rotatedFootprint(trapId: TrapId, rot: RotStep): Vec2 {
   const { w, d } = TRAP_SPECS[trapId].footprint;
+  if (rot % 2) return { x:(w+d)*Math.SQRT1_2, z:(w+d)*Math.SQRT1_2 };
   return rot % 4 === 2 ? { x: d, z: w } : { x: w, z: d };
 }
 
-/** `cell` is the min corner of the rotated footprint; cell (cx, cz) covers [cx, cx+1] x [cz, cz+1]. */
-export function footprintCells(trapId: TrapId, cell: Cell, rot: RotStep): Cell[] {
-  const size = rotatedFootprint(trapId, rot);
-  const cells: Cell[] = [];
-  for (let x = 0; x < size.x; x++) for (let z = 0; z < size.z; z++) cells.push({ cx: cell.cx + x, cz: cell.cz + z });
-  return cells;
+export function footprintCenter(_trapId: TrapId, cell: Cell, _rot: RotStep): Vec2 {
+  return { x:cell.cx*GRID_STEP, z:cell.cz*GRID_STEP };
 }
 
-export function footprintCenter(trapId: TrapId, cell: Cell, rot: RotStep): Vec2 {
-  const size = rotatedFootprint(trapId, rot);
-  return { x: cell.cx + size.x / 2, z: cell.cz + size.z / 2 };
-}
-
-/** Min-corner cell for a footprint centred as close as possible to a world point (cursor). */
-export function cellFromPoint(trapId: TrapId, point: Vec2, rot: RotStep): Cell {
-  const size = rotatedFootprint(trapId, rot);
-  return { cx: Math.round(point.x - size.x / 2), cz: Math.round(point.z - size.z / 2) };
+export function cellFromPoint(_trapId: TrapId, point: Vec2, _rot: RotStep): Cell {
+  return { cx:Math.round(point.x/GRID_STEP)||0, cz:Math.round(point.z/GRID_STEP)||0 };
 }
 
 export function nextRotation(trapId: TrapId, rot: RotStep): RotStep {

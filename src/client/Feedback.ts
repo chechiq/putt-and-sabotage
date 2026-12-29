@@ -75,7 +75,8 @@ export class Feedback {
           scene.playVfx({ type: 'impact', position, strength: clamp(e.speed / 12, 0, 1) });
           break;
         case 'trap_touched':
-          if (e.trapId !== 'gold_coin' && e.trapId !== 'cannon') play(e.trapId);
+          if(e.trapId==='wood_bridge'||e.trapId==='moving_platform'||e.trapId==='wood_wall') play('wall');
+          else if (e.trapId !== 'gold_coin' && e.trapId !== 'cannon') play(e.trapId);
           scene.playVfx({ type: 'trap_pulse', trapUid: e.trapUid });
           break;
         case 'portal_used':

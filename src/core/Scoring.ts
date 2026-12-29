@@ -45,6 +45,7 @@ export function scoreRound(entries: readonly RoundEntry[], turbo=false): RoundSc
     } else if (outcome === 'partial') {
       if (e.finished) {
         pay('goal', SCORES.goal);
+        if (entries.length > 1 && finishers.length === 1) pay('only', SCORES.only);
         if (e.strokes === 1) pay('holeInOne', SCORES.holeInOne);
         if (e.isComebackEligible) pay('comeback', SCORES.comeback);
         if (carried) pay('coin', SCORES.coin);

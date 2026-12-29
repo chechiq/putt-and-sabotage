@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import type { CameraMode, CourseDefinition, RenderFrame, Vec2, Vec3 } from '../types';
-import { clamp } from '../core/shared';
+import type { CameraMode, CourseDefinition, RenderFrame, TrapState, Vec2, Vec3, WallSegment } from '../types';
+import { clamp, forwardOf } from '../core/shared';
+import { TRAP_SPECS } from '../constants';
 
 const OVERVIEW = Math.PI / 2;
 const HALF_FOV = 22 * Math.PI / 180;
@@ -27,10 +28,12 @@ export class CameraController {
   private readonly direction = new Vector3();
   private readonly right = new Vector3();
   private readonly framingPoints: Vector3[] = [];
+  private walls: readonly WallSegment[] = [];
   private course!: CourseDefinition;
 
   load(course: CourseDefinition): void {
     this.course = course;
+    this.walls = course.walls;
     this.framingPoints.length = 0;
     for (const mesh of course.surfaceMeshes) {
       for (let i = 0; i < mesh.vertices.length; i += 3) {
@@ -41,16 +44,51 @@ export class CameraController {
     this.scale = 1;
   }
 
+  setTraps(traps: readonly TrapState[]): void {
+    if (!this.course) return;
+    const walls = [...this.course.walls];
+    const shape = TRAP_SPECS.wood_wall.colliders[0].shape;
+    if (shape.kind === 'box') for (const trap of traps) {
+      if (trap.trapId !== 'wood_wall') continue;
+      const {x,y,z} = trap.position, f = forwardOf(trap.rot);
+      walls.push({
+        from: {x:x-f.x*shape.hx,z:z-f.z*shape.hx},
+        to: {x:x+f.x*shape.hx,z:z+f.z*shape.hx},
+        thickness: 2*shape.hz, height: 2*shape.hy, y,
+      });
+    }
+    this.walls = walls;
+  }
+
+  /** Smoothly raise the lens over rails, keeping a hard clearance even at high speed. */
+  private clearRails(): void {
+    const eye = this.camera.position;
+    let minY = eye.y;
+    for (const {from,to,thickness,height,y} of this.walls) {
+      const top = y+height+.18;
+      if (eye.y >= top || eye.y < y-.32) continue;
+      const x=to.x-from.x, z=to.z-from.z;
+      const dx=eye.x-from.x, dz=eye.z-from.z;
+      const along=clamp((dx*x+dz*z)/(x*x+z*z||1),0,1);
+      const gap=Math.hypot(dx-along*x,dz-along*z)-thickness*.5;
+      const k=clamp((gap-.12)/.94,0,1);
+      minY=Math.max(minY,top+(eye.y-top)*k*k*(3-2*k));
+    }
+    eye.y=minY;
+    this.direction.subVectors(this.center,eye).normalize();
+  }
+
   setMode(mode: CameraMode, target: string | null): void {
     this.target = target;
     if (mode === this.mode) return;
     const wasPlaying = this.following();
+    if (mode==='overhead' || this.mode==='overhead') this.first=true;
     this.mode = mode;
     this.offset.set(0, 0, 0);
     if (wasPlaying && this.following()) return;
     this.scale = 1;
     this.yaw = mode === 'build' ? OVERVIEW : this.course?.teeYaw ?? 0;
-    this.tilt = mode === 'build' ? 1.08 : .54;
+    this.tilt = mode === 'build' ? 1.08 : 25*Math.PI/180;
   }
 
   private following(): boolean {
@@ -109,7 +147,7 @@ export class CameraController {
   update(frame: RenderFrame, t: number, aspect: number): void {
     const { camera, focus, center, direction, right, mode } = this;
     camera.aspect = aspect;
-    let yaw = this.yaw, pitch = this.tilt, sx = 0, sy = 0, distance = 7.2;
+    let yaw = this.yaw, pitch = this.tilt, sx = 0, sy = 0, distance = 5.35;
     focus.set(0, this.course.tee.y * .5, 0);
     if (mode === 'lobby') {
       const portrait = aspect <= .95;
@@ -130,6 +168,10 @@ export class CameraController {
       focus.set(0, 4.1, 0);
       distance = Math.max(12, 10 / aspect);
       sy = -.05;
+    } else if (mode === 'score') {
+      yaw = t*.17;
+      pitch = .52 + .08*Math.sin(t*.38);
+      distance = this.fit(yaw,pitch,.96,.85);
     } else if (mode === 'build') {
       distance = this.fit(yaw, pitch, .88, .68) * this.scale;
       focus.add(this.offset);
@@ -140,7 +182,7 @@ export class CameraController {
         distance = 18 * this.scale;
       } else {
         distance *= this.scale;
-        sy = .15;
+        sy = .17;
       }
       if (ball) {
         const { x, y, z } = ball.position;
@@ -165,6 +207,7 @@ export class CameraController {
     camera.position.addScaledVector(right, Math.sin(t * 141) * this.shake * .12);
     camera.position.y += Math.cos(t * 113) * this.shake * .09;
     this.shake *= Math.exp(-frame.dt * 13);
+    if (this.following()) this.clearRails();
     camera.lookAt(center);
     // Off-axis frustum keeps the subject centred in the available HUD space.
     camera.setViewOffset(aspect, 1, this.shiftX * aspect, -this.shiftY, aspect, 1);

@@ -122,28 +122,51 @@ export function crateTemplate(maps: ProceduralTextures) {
 
 export function flagTemplate(color:string) {
   const root = new T.Group();
+  // Keep the pennant legible from both X-facing and Z-facing tees.
+  root.rotation.y=Math.PI*.29;
   const pole = new Sculpt();
   pole.cyl(.03,2.104,ivory,1.052);
   for(let i=0;i<5;i++) pole.cyl(.032,.21,cherry,.105+i*.42);
   pole.orb(.074,gold,0,2.126);
   pole.attach(root,paint());
-  const g = new T.PlaneGeometry(1,.65,19,4).translate(.517,1.69,0);
+  const g = new T.PlaneGeometry(1.1,.66,30,8).translate(.57,1.69,0);
   const position=g.getAttribute('position');
   const uv=g.getAttribute('uv');
   for(let i=0;i<uv.count;i++) {
     const u=uv.getX(i),v=uv.getY(i);
-    position.setX(i,.02+u*(1-.23*(1-Math.abs(v*2-1))));
+    position.setX(i,.02+u*(1.1-.18*(1-Math.abs(v*2-1))));
   }
-  const fabric = new T.MeshStandardMaterial({color,side:T.DoubleSide});
-  mesh(root,g,fabric);
-  root.userData.update=(t:number)=>{
-    for(let i=0;i<uv.count;i++) {
-      const u=uv.getX(i);
-      position.setZ(i,u*(.108*Math.sin(u*7-t*5)+.043*Math.sin(u*12-t*8+uv.getY(i))));
-    }
-    position.needsUpdate=true;
-    g.computeVertexNormals();
-  };
+  // Light and dark folds follow the same wave, including the free end of the cloth.
+  const fabric = new T.ShaderMaterial({
+    side:T.DoubleSide, uniforms:{t:{value:0}, dye:{value:new T.Color(color)}},
+    vertexShader:`
+      uniform float t;
+      varying vec2 st;
+      varying float light;
+      void main(){
+        st=uv;
+        float wave=7.*uv.x-4.8*t+.44*uv.y;
+        vec3 p=position;
+        p.z+=uv.x*(.15*sin(wave)+.038*sin(wave*2.1));
+        p.y+=uv.x*(.042*sin(4.*uv.x-3.*t)-.07);
+        light=.84+.16*cos(wave);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 st;
+      varying float light;
+      uniform vec3 dye;
+      void main(){
+        vec2 grid=floor(st*vec2(6.,4.));
+        float white=mod(grid.x+grid.y,2.);
+        white*=step(.026,min(min(st.x,1.-st.x),min(st.y,1.-st.y)));
+        gl_FragColor=vec4(mix(dye,vec3(1.,.98,.93),white)*light,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  mesh(root,g,fabric).castShadow=false;
+  root.userData.update=(t:number)=>{ fabric.uniforms.t.value=t; };
   return root;
 }
 
@@ -162,6 +185,10 @@ export function pennantTemplate() {
 export function skyDome() {
   const sky = new T.Mesh(new T.SphereGeometry(85,32,16),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
+    uniforms:{
+      horizon:{value:new T.Color(0xc5efff)}, high:{value:new T.Color(0x298fdb)},
+      sunlight:{value:new T.Vector3(-.69,.36,.78).normalize()},
+    },
     vertexShader:`
       varying vec3 normalView;
       void main() {
@@ -171,20 +198,19 @@ export function skyDome() {
       }`,
     fragmentShader:`
       varying vec3 normalView;
+      uniform vec3 horizon, high, sunlight;
       void main() {
         vec3 n=normalize(normalView);
-        vec3 low=vec3(.11,.57,.82);
-        vec3 horizon=vec3(.86,.95,1.);
-        vec3 high=vec3(.09,.47,.91);
-        vec3 sky=mix(low,horizon,smoothstep(-1.,.04,n.y));
-        sky=mix(sky,high,smoothstep(.04,.79,n.y));
-        float sun=max(.0,dot(n,normalize(vec3(-.69,.36,.78))));
-        sky+=vec3(.51,.32,.14)*pow(sun,18.);
+        vec3 sky=mix(horizon,high,smoothstep(-.05,.64,n.y));
+        float sun=max(.0,dot(n,sunlight));
+        sky+=vec3(.56,.36,.12)*pow(sun,16.);
+        sky+=vec3(1.,.84,.58)*smoothstep(.998,.9985,sun);
         gl_FragColor=vec4(sky,1.);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   }));
-  sky.renderOrder=-100;
+  sky.renderOrder=3;
   sky.frustumCulled=false;
   return sky;
 }
