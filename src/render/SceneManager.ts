@@ -52,7 +52,7 @@ function ghostMaterials(root:T.Object3D) {
     const color=original.color?.clone() ?? new T.Color(0xffffff);
     const preview=new T.MeshStandardMaterial({
       vertexColors:!!original.vertexColors, map:original.map ?? null, side:original.side,
-      transparent:true, opacity:.64, depthWrite:false, roughness:.74, emissiveIntensity:.28,
+      transparent:true, opacity:.78, depthWrite:true, roughness:.74, emissiveIntensity:.17,
     });
     swaps.push({mesh,original,preview,color});
     mesh.material=preview;
@@ -62,7 +62,7 @@ function ghostMaterials(root:T.Object3D) {
     tint(value:string) {
       owner.set(value);
       for(const {preview,color} of swaps) {
-        preview.color.copy(color).lerp(owner,.65);
+        preview.color.copy(color).lerp(owner,.42);
         preview.emissive.copy(owner);
       }
     },
@@ -94,7 +94,7 @@ function postFX(renderer:T.WebGLRenderer, scene:T.Scene, camera:T.Camera) {
   high.fragmentShader = high.fragmentShader.replace('float v = luminance( texel.xyz );', `
     float peak = max(max(texel.r,texel.g),texel.b);
     float chroma = peak-min(min(texel.r,texel.g),texel.b);
-    float v = max(luminance(texel.xyz),peak*.69)*smoothstep(1.13,1.42,peak)*smoothstep(.2,.6,chroma);
+    float v = max(luminance(texel.xyz),peak*.69)*smoothstep(1.72,2.08,peak)*smoothstep(.38,.86,chroma);
   `);
   composer.addPass(new RenderPass(scene,camera));
   composer.addPass(bloom);
@@ -168,7 +168,7 @@ export class SceneManager implements ISceneManager {
     renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
     container.append(renderer.domElement);
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = .92;
+    renderer.toneMappingExposure = .79;
     renderer.info.autoReset = false;
     renderer.shadowMap.type = T.PCFShadowMap;
     const room = new RoomEnvironment();
@@ -177,7 +177,7 @@ export class SceneManager implements ISceneManager {
     room.dispose();
     pmrem.dispose();
     this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = .42;
+    this.scene.environmentIntensity = .27;
     this.sun.position.set(-11,21,10);
     this.sun.castShadow = true;
     const shadow = this.sun.shadow;
@@ -192,7 +192,7 @@ export class SceneManager implements ISceneManager {
     this.facing.visible=false;
     this.facing.renderOrder=10;
     this.scene.add(this.facing);
-    this.scene.add(this.sky, this.sun, this.flag, new T.HemisphereLight(0xe9f9ff,0xffd5a5,1.25),
+    this.scene.add(this.sky, this.sun, this.flag, new T.HemisphereLight(0xe9f9ff,0xffd5a5,.84),
       this.aim.root, this.fx.root, this.podium);
     if ('createCrate' in assets && typeof assets.createCrate === 'function') {
       const crate: T.Object3D = assets.createCrate();
@@ -312,7 +312,7 @@ export class SceneManager implements ISceneManager {
         const model = this.assets.createTrap(v.trapId,v.color,v.portalRole);
         const {tint,restore}=ghostMaterials(model.root);
         const base = new T.Mesh(new T.PlaneGeometry(.98,.98).rotateX(-Math.PI/2),
-          new T.MeshBasicMaterial({transparent:true,opacity:.38,depthWrite:false,toneMapped:false}));
+          new T.MeshBasicMaterial({transparent:true,opacity:.23,depthWrite:false,toneMapped:false}));
         g = {trapId:v.trapId,key:v.trapId+v.portalRole, model, tint, restore, base};
         this.scene.add(base,model.root);
         this.ghosts.set(v.playerId,g);

@@ -51,6 +51,7 @@ export class PartyRace {
   private position(pointer: HTMLElement, nx: number, ny: number) {
     pointer.style.left = nx * 100 + '%';
     pointer.style.top = ny * 100 + '%';
+    pointer.classList.toggle('above',ny>.42);
     pointer.classList.toggle('flip', nx > 0.82);
   }
 

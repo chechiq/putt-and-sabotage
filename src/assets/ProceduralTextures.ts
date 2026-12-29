@@ -17,7 +17,7 @@ function paint(width: number, height: number, painter: Painter, linear = false) 
 }
 
 const fairways = {
-  meadow:['#35a950', '#61c94a', '#35a950', '#61c94a'],
+  meadow:['#168d46', '#43ae40', '#168d46', '#43ae40'],
   islands:['#93bf35', '#bed747', '#afcf32', '#88bd37'],
   bastion:['#1b7f4b', '#338c40', '#389649', '#218149'],
   fork:['#339863', '#6bb952', '#6bb952', '#339863'],

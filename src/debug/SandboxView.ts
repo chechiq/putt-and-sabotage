@@ -187,7 +187,8 @@ export class SandboxView {
     this.trapVisuals = traps.map((trap) => {
       const v = this.buildTrap(trap.trapId, trap.portalRole);
       v.root.position.set(trap.position.x, trap.position.y, trap.position.z);
-      v.root.rotation.y = yawOf(trap.rot);
+      if(trap.tilt)v.root.quaternion.copy(trap.tilt);
+      else v.root.rotation.y = yawOf(trap.rot);
       this.scene.add(v.root);
       return { ...v, trap };
     });
@@ -304,7 +305,7 @@ export class SandboxView {
         const blade = v.moving.children[0];
         if (blade) blade.rotation.z = motion.angle;
       } else v.moving.rotation.y = motion.angle;
-      if (v.trap.trapId === 'piston') v.moving.position.x = motion.offset;
+      if (v.trap.trapId === 'piston' || v.trap.trapId==='moving_platform') v.moving.position.x = motion.offset;
       if (v.trap.trapId === 'spike_trap') v.moving.position.y = motion.offset - TRAPS.spike_trap.height + 0.01;
       if (v.trap.trapId === 'cannon' || v.trap.trapId === 'piston' || v.trap.trapId === 'spike_trap') {
         v.body?.emissive.setRGB(motion.telegraph, motion.telegraph * 0.2, 0);

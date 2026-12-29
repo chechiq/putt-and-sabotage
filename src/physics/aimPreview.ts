@@ -141,7 +141,7 @@ export function previewShot(
       } else if (trapId === 'windmill') {
         if (inWindmillReach(trap, p)) result.hitsHazard = true;
       } else if (trapId === 'spring_pad') {
-        if (!grounded || time < springReady || !inFlatZone(trap, p)) continue;
+        if ((!grounded && !(trap.state.floating && v.y<=0)) || time < springReady || !inFlatZone(trap, p)) continue;
         v = springVelocity(trap, v);
         u = { ...v, y: 0 };
         springReady = time + TRAPS.spring_pad.cooldown;

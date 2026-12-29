@@ -59,6 +59,7 @@ interface Ball {
   prevQ: Quat;
   /** Velocity right before the last substep, for impact speeds. */
   before: Vec3;
+  deckVelocity?: Vec3;
   grounded: boolean;
   normal: Vec3;
   overlay: 'ice' | 'glue' | null;
@@ -320,6 +321,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.prevQ = ball.q;
     ball.v = zero();
     ball.w = zero();
+    ball.deckVelocity=undefined;
     ball.spawn = copy(position);
     ball.body.setTranslation(position, true);
     const height = terrain.groundHeight(position.x,position.z,this.time,position.y);
@@ -468,7 +470,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     }
 
     if (ball.asleep) {
-      if (lengthOf(ball.v) >= BALL.sleepSpeed) {
+      if (this.restSpeed(ball) >= BALL.sleepSpeed) {
         ball.asleep = false;
       } else if (!ball.pushed) {
         // Wind and gravity wells must be able to build up speed; a ball pinned to a wall stays slow by itself.
@@ -478,14 +480,17 @@ export class PhysicsWorld implements IPhysicsWorld {
     }
     // A resting ball rides with the high-grip belt. Moving balls still roll and
     // collide normally, including the instant they leave the leading edge.
-    if(ball.grounded)for(const {trap,body} of this.platforms){
+    ball.deckVelocity=undefined;
+    if(ball.grounded && !ball.pushed)for(const {trap,body} of this.platforms){
       const h=structureHeight(trap.state,ball.p.x,ball.p.z,this.time-SUB_DT);
       if(h===null||Math.abs(ball.p.y-R-h)>BALL.groundProbe)continue;
       const next=platformPosition(trap,this.time), prev=body.translation();
       const vx=(next.x-prev.x)/SUB_DT,vz=(next.z-prev.z)/SUB_DT;
       const old=body.linvel();
-      if(ball.asleep || Math.hypot(ball.v.x-old.x,ball.v.z-old.z)<.25){
+      if(ball.asleep || (ball.sinceStroke>.15 && Math.hypot(ball.v.x-old.x,ball.v.z-old.z)<.25)){
+        ball.deckVelocity={x:vx,y:0,z:vz};
         ball.v.x=vx; ball.v.z=vz; ball.w=zero();
+        break;
       }
     }
     ball.before = copy(ball.v);
@@ -499,7 +504,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.w = copy(ball.body.angvel());
     ball.q = copyQuat(ball.body.rotation());
     this.limitBallImpulse(ball, world);
-    if (ball.asleep && lengthOf(ball.v) >= BALL.sleepSpeed) ball.asleep = false;
+    if (ball.asleep && this.restSpeed(ball) >= BALL.sleepSpeed) ball.asleep = false;
     const wasGrounded = ball.grounded;
     const hit = world.castRayAndGetNormal(
       new RAPIER.Ray(ball.p, { x: 0, y: -1, z: 0 }), R / 0.9 + BALL.groundProbe, true,
@@ -944,10 +949,16 @@ export class PhysicsWorld implements IPhysicsWorld {
     }
   }
 
+  /** A stationary passenger can aim and complete a turn even during transit. */
+  private restSpeed(ball:Ball){
+    const deck=ball.deckVelocity;
+    return deck?Math.hypot(ball.v.x-deck.x,ball.v.y,ball.v.z-deck.z):lengthOf(ball.v);
+  }
+
   /** Sleep and shot-permission timers, once per step. */
   private updateRest(ball: Ball): void {
     const dt = PHYSICS.step;
-    const speed = lengthOf(ball.v);
+    const speed = this.restSpeed(ball);
     ball.sinceStroke += dt;
     ball.slowTimer = speed < SHOT.slowSpeed ? ball.slowTimer + dt : 0;
     if (ball.asleep) return;
@@ -956,7 +967,7 @@ export class PhysicsWorld implements IPhysicsWorld {
     ball.stuckTimer = speed < STUCK_SPEED ? ball.stuckTimer + dt : 0;
     if (ball.sleepTimer < BALL.sleepTime && ball.stuckTimer < STUCK_TIME) return;
     ball.asleep = true;
-    ball.v = zero();
+    ball.v = ball.deckVelocity ? copy(ball.deckVelocity) : zero();
     ball.w = zero();
     this.rememberSafePosition(ball);
     this.events.push({ type: 'ball_stopped', time: this.time, playerId: ball.id, position: copy(ball.p), lastSafePosition: copy(ball.safe) });

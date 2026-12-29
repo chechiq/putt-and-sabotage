@@ -171,7 +171,9 @@ export class CameraController {
     } else if (mode === 'score') {
       yaw = t*.17;
       pitch = .52 + .08*Math.sin(t*.38);
-      distance = this.fit(yaw,pitch,.96,.85);
+      // Keep the entire winding course visible beside the results on wide screens.
+      sx=aspect>=1.4?.247:0;
+      distance = this.fit(yaw,pitch,aspect>=1.4?.46:.96,.78);
     } else if (mode === 'build') {
       distance = this.fit(yaw, pitch, .88, .68) * this.scale;
       focus.add(this.offset);

@@ -7,7 +7,7 @@ export const labels: Record<PlaceError, string> = {
   wrong_card: 'Предмет уже сменился', portal_step: 'Проверь, какой портал нужно поставить',
   bad_rotation: 'Поверни предмет', bad_target: 'Выбери ловушку', occupied: 'Уже занято', void: 'За краем поля',
   cup: 'Слишком близко к лунке', tee: 'Слишком близко к старту', no_build_zone: 'Здесь строить нельзя',
-  uneven: 'Нужна ровная площадка', no_item: 'Нет предмета', wrong_phase: 'Время вышло',
+  uneven: 'Проверь высоту предмета', no_item: 'Нет предмета', wrong_phase: 'Время вышло',
 };
 const points: Record<ScoreReason, [string,string]> = {
   only: ['ЕДИНСТВЕННЫЙ!', '#a345f3'],
@@ -163,7 +163,10 @@ export function hud(v: UIView, icons: UIIcons, guest: boolean) {
   if (s.phase === 'VICTORY') return victory(s, icons, guest);
   const phase = s.phase === 'PARTY_BOX' ? party(s, icons, v.localPlayerId) : s.phase === 'BUILD_PHASE' ? build(v, icons,p) :
     s.phase === 'SCORE_PHASE' ? score(s,icons) : play(v,p);
-  return phase + `<div class="ui-interactive row session">
+  const objects=s.traps.map(({trapId,position:{x,y,z}}) =>
+    `<li data-x="${x}" data-y="${y}" data-z="${z}">${TRAP_SPECS[trapId].name}, X ${x}, Z ${z}, высота ${y.toFixed(2)} м</li>`
+  ).join('');
+  return phase + `<ul class="course-items" aria-label="Постройки на поле">${objects}</ul><div class="ui-interactive row session">
       ${button('exit',icon('close'),'square','Выйти из матча')}
       <div class="panel">Раунд ${s.round}</div>
     </div>

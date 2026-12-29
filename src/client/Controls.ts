@@ -250,13 +250,19 @@ export class Controls {
     const i = ids.indexOf(this.spectatingId ?? '');
     this.spectatingId = ids[(i < 0 ? 0 : i + step + ids.length) % ids.length] ?? null;
   }
+  /** Start the grace period after the first build render. Shader compilation
+   * on two canvases may itself take longer than the entire lockout. */
+  afterRender(){
+    if(this.lastPhase==='BUILD_PHASE' && this.buildInputUnlockTime===Infinity)
+      this.buildInputUnlockTime=performance.now()+400;
+  }
   update(dt: number) {
     const m = this.engine.state,
       phase = m.phase,
       scene = this.scene;
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
-      this.buildInputUnlockTime = phase === 'BUILD_PHASE' ? performance.now() + 400 : Infinity;
+      this.buildInputUnlockTime = Infinity;
       this.cancel();
       this.spectatingId = null;
       this.rot = 0;

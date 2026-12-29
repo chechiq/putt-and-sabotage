@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
-const out = 'node_modules/.qa-v2';
+const out = 'node_modules/.qa-v3';
 await mkdir(out, { recursive: true });
 const url = process.argv[2] ?? 'http://127.0.0.1:4173/';
 const multiplayer = process.argv.includes('--p2p');
@@ -38,7 +38,7 @@ const browser = await chromium.launch({
 const errors = [];
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 const phase = (p, name) =>
-  p.locator('#putt-ui[data-phase="' + name + '"]').waitFor({ state: 'attached', timeout: 85000 });
+  p.locator('#putt-ui[data-phase="' + name + '"]').waitFor({ state: 'attached', timeout: 160000 });
 const button = (p, id) => p.locator('[data-action="' + id + '"]');
 const click = (p, id) => button(p, id).click({ timeout: 6000 });
 const snap = (p, file) => p.screenshot({ path: out + '/' + file + '.png' });
@@ -53,6 +53,11 @@ async function tab(href) {
     if (r.status() >= 400) errors.push([r.status(), r.url()]);
   });
   await p.addInitScript(() => {
+    // Fix just the single uint32 match seed. Keep PeerJS identifiers and
+    // signalling untouched, and run the actual dealer and placement rules.
+    const random=crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues=(array)=>array instanceof Uint32Array && array.length===1 && window.seedMatch
+      ? (window.seedMatch=false,array.fill(3)) : random(array);
     window.framesSeen = [];
     const create = RTCPeerConnection.prototype.createDataChannel;
     RTCPeerConnection.prototype.createDataChannel = function (...args) {
@@ -96,34 +101,44 @@ async function tab(href) {
   assert(await p.evaluate(() => !!document.querySelector('canvas').getContext('webgl2')));
   return p;
 }
-async function pick(p) {
-  const card = p
-    .locator('.card:enabled')
-    .filter({ hasNotText: /Портал|Бомба/ })
-    .first();
-  console.log('Pick', await card.locator('strong').innerText());
-  await card.click({ timeout: 5000 });
+async function start(p,action){
+  await p.evaluate(()=>{window.seedMatch=true});
+  await click(p,action);
 }
-async function place(p, side, file) {
-  for (const [x, y] of [
-    [640 + side * 130, 357],
-    [640 + side * 100, 393],
-    [640 + side * 63, 326],
-    [640 + side * 196, 369],
-    [640 + side * 48, 370],
-    [640, 362],
-  ]) {
-    await p.mouse.move(x, y);
-    await p.waitForTimeout(185);
-    if (await p.locator('.selection small:not(.invalid)').count()) {
-      await snap(p, file);
-      await p.mouse.click(x, y);
-      console.log('Place', x, y);
-      await p.locator('.selection img').waitFor({ state: 'detached', timeout: 3000 });
-      return;
-    }
+
+async function pick(p,name){
+  const card=p.locator('.card:enabled').filter({has:p.locator('strong',{hasText:name})}).first();
+  console.log('Pick',await card.locator('strong').innerText({timeout:5000}));
+  await card.click({timeout:5000});
+}
+async function place(p,bridge,file){
+  // The cut-out on Meadow between the two fairways is open water for
+  // -2 < x < 2, z > 2. At +1 the deck projects a little above its footprint.
+  const x=640, y=bridge?482:470;
+  if(bridge){
+    await p.keyboard.press('KeyQ');
+    await p.waitForFunction(()=>document.querySelector('.elevation')?.textContent.includes('-0,5'));
+    for(let i=0;i<3;i++)await p.keyboard.press('KeyE');
+    await p.waitForFunction(()=>document.querySelector('.elevation')?.textContent.includes('+1,0'));
   }
-  throw Error('No valid hover');
+  await p.mouse.move(x,y);
+  await p.waitForTimeout(280);
+  await p.locator('.selection small:not(.invalid)').waitFor({timeout:3000});
+  await snap(p,file);
+  await p.mouse.click(x,y);
+  await p.locator('.selection img').waitFor({state:'detached',timeout:3000});
+}
+const objects=p=>p.locator('.course-items li').evaluateAll(nodes=>nodes.map(el=>({
+  name:el.textContent.split(',')[0],x:+el.dataset.x,y:+el.dataset.y,z:+el.dataset.z
+})));
+async function check(p,stacked){
+  const list=await objects(p);
+  console.log('Built',list);
+  const bridge=list.find(t=>t.name==='Мост');
+  assert(bridge&&Math.abs(bridge.x)<.5&&bridge.z>3&&bridge.y===1,'Raised bridge must be over open water');
+  if(stacked)assert(list.some(t=>/^(Бампер|Пила|Вентилятор)$/.test(t.name)&&t.y===bridge.y&&t.x===bridge.x&&t.z===bridge.z),
+    'Second player object should snap to the bridge centre and inherit its elevation');
+  return list;
 }
 async function shoot(p) {
   await p.mouse.move(640, 350);
@@ -131,6 +146,7 @@ async function shoot(p) {
   await p.mouse.move(647, 525, { steps: 5 });
   await p.waitForTimeout(120);
   assert.match(await p.locator('.power').innerText(), /%/);
+  await snap(p,multiplayer?'guest-aim':'aim');
   await p.mouse.up();
   await p.waitForFunction(() => document.querySelector('.strokes')?.textContent.includes('1/8'), null, {
     timeout: 5000,
@@ -158,12 +174,18 @@ try {
     const guest = await tab(url + '?room=' + code);
     await host.locator('.members span').nth(1).waitFor({ timeout: 15000 });
     assert(await button(host, 'botCount:3').isDisabled());
-    await click(host, 'start_online');
+    await start(host, 'start_online');
     const both = [host, guest];
     await Promise.all(both.map((p) => phase(p, 'PARTY_BOX')));
-    await pick(guest);
+    await host.mouse.move(450,330);
+    await guest.waitForFunction(()=>window.framesSeen.some(f=>f.type==='cursor'&&f.playerId==='p1'));
+    await guest.waitForFunction(()=>document.querySelector('.race-pointer[data-player=p1]')?.style.top && parseFloat(document.querySelector('.race-pointer:not(.mine)').style.top)>0);
+    await guest.mouse.move(835,370);
+    await host.waitForFunction(()=>document.querySelector('.race-pointer[data-player=g2]')?.style.top && parseFloat(document.querySelector('.race-pointer:not(.mine)').style.top)>0);
+    await snap(guest,'p2p-party');
+    await pick(guest,/^Мост$/);
     await host.waitForSelector('.card.taken');
-    await pick(host);
+    await pick(host,/^Бампер$/);
     await phase(host, 'BUILD_PHASE');
     await host.waitForTimeout(1000);
     await phase(guest, 'BUILD_PHASE');
@@ -172,15 +194,17 @@ try {
     assert(elapsed >= 0 && elapsed < 400, 'Grace test gesture outside the 400ms window');
     await host.waitForTimeout(450);
     for (const p of both) assert.equal(await p.locator('.selection img').count(), 1);
-    await place(guest, 1, 'guest-build');
+    await place(guest, true, 'guest-build');
     await host.waitForSelector('.leaders svg', { timeout: 3500 });
-    await place(host, -1, 'host-build');
+    await check(host,false);
+    await place(host,false,'host-build');
     await Promise.all(both.map((p) => phase(p, 'PLAY_PHASE')));
     for (const p of both) assert.equal(await p.evaluate(() => window.readyChecks), 2);
+    assert.deepEqual(await check(host,true),await check(guest,true));
     await guest.waitForTimeout(1000);
     await shoot(guest);
     await guest.waitForTimeout(850);
-    const trace = await guest.evaluate(() => window.framesSeen);
+    const trace = await guest.evaluate(() => window.framesSeen.filter(f=>f.type==='snapshot'));
     assert(trace.some((f) => f.balls.length === 2 && f.balls.every((b) => Number.isInteger(b.teleportSeq))));
     assert(trace.some((f) => f.balls.find((b) => b.id === 'g2' && Math.hypot(...b.v) > 1)));
     console.log('Replicated snapshots', trace.length, trace.at(-1));
@@ -202,10 +226,18 @@ try {
   } else {
     await host.waitForTimeout(900);
     await snap(host, 'lobby');
+    for(const quality of ['low','high','medium']){
+      await click(host,'settings');
+      await click(host,'quality:'+quality);
+      await host.click('[type=submit]');
+      await host.waitForFunction(q=>JSON.parse(localStorage.getItem('putt.settings.v1'))?.quality===q,quality);
+      await host.waitForTimeout(500);
+      assert.equal(await host.evaluate(()=>document.querySelector('canvas').width),quality==='low'?1024:1280);
+    }
     for (const id of ['fork', 'coliseum', 'islands', 'bastion', 'meadow']) {
       await click(host, 'course:' + id);
       await host.waitForTimeout(650);
-      if (['fork', 'coliseum'].includes(id)) await snap(host, id);
+      await snap(host, id);
     }
     await click(host, 'profile');
     await click(host, 'tauntPreset:modest');
@@ -223,14 +255,19 @@ try {
     await snap(host, 'rules');
     await click(host, 'turns:no');
     await host.click('[type=submit]');
-    await click(host, 'start_solo');
+    await start(host, 'start_solo');
     await phase(host, 'PARTY_BOX');
     assert.equal(new Set(await host.locator('.card strong').allTextContents()).size, 6);
-    await pick(host);
+    await host.mouse.move(375,298);
+    await host.waitForTimeout(650);
+    assert.equal(await host.locator('.race-pointer:visible').count(),4);
+    await snap(host,'party');
+    await pick(host,/^Мост$/);
     await phase(host, 'BUILD_PHASE');
     await host.waitForTimeout(1100);
     assert.equal(await host.locator('.selection img').count(), 1);
-    await place(host, -1, 'build');
+    await place(host,true,'build');
+    await check(host,false);
     await phase(host, 'PLAY_PHASE');
     await host.waitForTimeout(1000);
     await snap(host, 'play');
@@ -241,6 +278,14 @@ try {
     await phase(host, 'SCORE_PHASE');
     await host.waitForTimeout(1300);
     await snap(host, 'score');
+    await phase(host,'PARTY_BOX');
+    await pick(host,/^(Бампер|Пила|Вентилятор)$/);
+    await phase(host,'BUILD_PHASE');
+    await host.waitForTimeout(1300);
+    await place(host,false,'build-layer');
+    await check(host,true);
+    await phase(host,'PLAY_PHASE');
+    await check(host,true);
   }
   assert.deepEqual(errors, []);
   console.log('PASS', multiplayer ? 'P2P' : 'Solo');

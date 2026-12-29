@@ -5,7 +5,7 @@ import { add, paint, Sculpt, TAU, type Point } from './Sculpt';
 const SEA = -7.2;
 const palette = {
   meadow:   {horizon:0xbcecff, sky:0x369cde, deep:0x137cb9, shore:0x38dcc6, sun:0xfff0cc, from:[-11,23,10], power:2.55},
-  islands:  {horizon:0xffefcf, sky:0x15a9df, deep:0x0053ae, shore:0x05e8cb, sun:0xffdfa1, from:[-6,19,-13], power:2.85},
+  islands:  {horizon:0xffefcf, sky:0x15a9df, deep:0x046ba1, shore:0x05e8cb, sun:0xffdfa1, from:[-6,19,-13], power:2.85},
   bastion:  {horizon:0xffe6cf, sky:0x6286cb, deep:0x36538e, shore:0x47b7bd, sun:0xffcc89, from:[15,14,9], power:2.9},
   fork:     {horizon:0xc9ebff, sky:0x3985d5, deep:0x6ba6c8, shore:0xf9fcff, sun:0xfff7db, from:[-13,17,14], power:2.6},
   coliseum: {horizon:0xffad6b, sky:0x974f83, deep:0xad5946, shore:0xffce88, sun:0xffae52, from:[19,8,-11], power:4.15},
@@ -19,7 +19,7 @@ export function lightCourse(id:CourseId, scene:T.Scene, sun:T.DirectionalLight, 
   const fog=scene.fog=new T.FogExp2(d.horizon,.014);
   // Keep the near field clear when the camera backs out to a lobby panorama.
   scene.onBeforeRender=(_renderer,_scene,camera)=>{
-    fog.density=.014*Math.min(1,16/Math.max(1,camera.position.length()));
+    fog.density=.014*Math.min(1,10/Math.max(1,camera.position.length()));
   };
   if (sky instanceof T.Mesh && sky.material instanceof T.ShaderMaterial) {
     const { horizon, high, sunlight }=sky.material.uniforms;
@@ -76,6 +76,21 @@ function valley(root:T.Group, course:CourseDefinition) {
       uniform sampler2D coast;
       uniform float t;
       uniform vec3 deep, shore, haze, sunDir;
+      // Distance between the two closest drifting cells. Fine lines fade
+      // towards the horizon so distant highlights do not crawl.
+      float caustic(vec2 p){
+        vec2 cell=floor(p), uv=fract(p);
+        vec2 nearestPair=vec2(8.);
+        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+          vec2 n=vec2(float(i),float(j));
+          vec2 key=cell+n;
+          vec2 phase=fract(sin(vec2(dot(key,vec2(15.7,87.3)),dot(key,vec2(92.1,43.2))))*4831.46);
+          vec2 delta=n+.5+.31*sin(phase*6.283+t*.52)-uv;
+          float d=dot(delta,delta);
+          nearestPair=vec2(min(nearestPair.x,d),min(nearestPair.y,max(nearestPair.x,d)));
+        }
+        return 1.-smoothstep(.0,.11,nearestPair.y-nearestPair.x);
+      }
       void main(){
         vec2 p=vWorld.xz;
         vec2 beyond=max(abs(p)-15.94,vec2(0.));
@@ -84,18 +99,20 @@ function valley(root:T.Group, course:CourseDefinition) {
         float falloff=smoothstep(35.,132.,length(p));
         float wide=sin(.61*p.y+sin(.73*p.x+.27*t)+.47*t)+cos(.5*p.x-.36*p.y-.37*t);
         #if MIST
-          float cloud=.38+.14*wide+.12*sin(p.x*1.65+p.y+.5*t);
+          float cloud=.38+.13*wide+.06*sin(p.x*.62+p.y+.5*t+wide)+.075*cos(.53*p.y-wide);
           vec3 sea=mix(deep,shore,cloud+.21);
         #else
-          vec2 ripple=p*vec2(2.4,4.8)+vec2(.72,-1.47)*t;
+          vec2 ripple=p*vec2(1.8,4.1)+vec2(.72,-1.47)*t;
+          ripple+=vec2(.94*sin(p.y+wide),.91*cos(.46*p.x-1.11*p.y));
           float curl=sin(ripple.x+1.4*wide)+sin(ripple.y+1.4*sin(.61*ripple.x));
           float foam=d+.12*curl+.16*wide+.17*sin(t*2.7+wide);
           float froth=1.-smoothstep(.42,.62,foam)+.75*(1.-smoothstep(.01,.13,abs(foam-1.08)));
-          vec3 sea=mix(deep,shore,.85*exp(-.158*d)+.057*wide+.04*curl);
+          vec3 sea=mix(deep,shore,clamp(.85*exp(-.158*d)+.044*wide+.025*curl,0.,1.));
           sea+=vec3(.09,.15,.13)*smoothstep(1.42,1.94,curl);
           vec3 normal=normalize(vec3(.12*curl,1.,.07*wide+.04*curl));
           float glint=pow(max(0.,dot(normal,normalize(eye+sunDir))),85.);
-          sea+=vec3(.66,.53,.26)*glint+.44*smoothstep(1.92,2.,curl);
+          sea+=vec3(.21,.17,.08)*glint+.18*smoothstep(1.92,2.,curl);
+          sea+=vec3(.042,.095,.095)*caustic(.47*p+.08*curl)*(1.-smoothstep(4.,24.,length(p)));
           sea=mix(sea,vec3(.75,1.,.98),.88*froth);
         #endif
         gl_FragColor=vec4(mix(sea,haze,falloff),1.);
@@ -138,7 +155,7 @@ function horizon(root:T.Group, rng:Rng, id:CourseId) {
   for(let i=0;i<32;i++) {
     const a=TAU*i/32;
     const dist=rng.range(44,79), x=Math.sin(a)*dist, z=Math.cos(a)*dist;
-    const height=rng.range(8,alpine?29:19);
+    const height=rng.range(6,alpine?29:desert?19:12);
     const r=rng.range(6,14);
     if(desert){
       for(let j=0;j<4;j++) {
@@ -147,7 +164,7 @@ function horizon(root:T.Group, rng:Rng, id:CourseId) {
       }
     }else{
       const color=alpine?rng.pick([0x516886,0x7292ae,0x7f8ba4]):rng.pick([0x537989,0x338c7d,0x51967e]);
-      const peak=alpine?.0:r*.42;
+      const peak=alpine?0:r*.24;
       rock.cyl(peak,height+1,color,SEA+height*.5-.5,r,7).translate(x,0,z);
       if(alpine) rock.cyl(.17,height*.34,0xf2fbff,SEA+height*.83,r*.355,7).translate(x,0,z);
     }

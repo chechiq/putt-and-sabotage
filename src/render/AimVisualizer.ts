@@ -36,7 +36,7 @@ export function release(root: T.Object3D): void {
 export class AimVisualizer {
   readonly root = new T.Group();
   private readonly putter = new Putter();
-  private readonly dots = new T.InstancedMesh(new T.IcosahedronGeometry(.038, 1),
+  private readonly dots = new T.InstancedMesh(new T.IcosahedronGeometry(.032, 1),
     new T.MeshBasicMaterial({ color: white, toneMapped: false }), 180);
   private readonly power = new T.Group();
   private readonly bars = new T.InstancedMesh(chevron(.103,.111,.065),
@@ -60,7 +60,7 @@ export class AimVisualizer {
     for (let i=0; i<segments; i++) {
       const ratio = i/(segments-1);
       this.bars.setMatrixAt(i,matrix.makeScale(1,1,.65+ratio*.52)
-        .setPosition(.26+i*.146,.096*ratio*ratio,0));
+        .setPosition(.52+i*.16,.096*ratio*ratio,0));
       tint.copy(green).lerp(gold,Math.min(1,ratio*1.65)).lerp(red,Math.max(0,ratio*2.5-1.5));
       this.bars.setColorAt(i,tint);
     }
@@ -85,7 +85,7 @@ export class AimVisualizer {
     this.power.visible = this.dots.visible = this.tip.visible = this.bounces.visible = !!aim;
     if (!aim) return;
     this.power.position.copy(aim.origin);
-    this.power.position.y -= .065;
+    this.power.position.y -= .018;
     const { points, hitsHazard, endsInVoid, bounces = [] } = aim.preview;
     const next = points[1] ?? aim.origin;
     const rise = next.y-aim.origin.y;
@@ -94,7 +94,7 @@ export class AimVisualizer {
     this.power.rotation.set(0,Math.atan2(-aim.dir.z,aim.dir.x),pitch,'YXZ');
     this.bars.count = Math.max(1,Math.ceil(segments*aim.power01));
     const ratio = this.bars.count/segments;
-    this.arrow.position.set(.26+.146*this.bars.count,.096*ratio*ratio,0);
+    this.arrow.position.set(.52+.16*this.bars.count,.096*ratio*ratio,0);
     this.bars.getColorAt(this.bars.count-1,this.arrow.material.color);
     this.arrow.material.emissive.copy(this.arrow.material.color);
     this.tip.material.color.setHex(endsInVoid || hitsHazard ? 0xff514b : 0xffda28);
@@ -116,7 +116,7 @@ export class AimVisualizer {
       while (gap <= length && count < this.dots.instanceMatrix.count) {
         point.lerpVectors(start, end, gap / length);
         this.dots.setMatrixAt(count++, matrix.makeTranslation(point));
-        gap += .26;
+        gap += .32 + Math.min(.38,count*.008);
       }
       gap -= length;
     }
@@ -131,8 +131,10 @@ export class AimVisualizer {
 export class BuildOverlay {
   readonly root = new T.Group();
   private readonly grid: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
-  private readonly guide = new T.Mesh(new T.CylinderGeometry(.024,.024,1,8),
-    new T.MeshBasicMaterial({color:0x9fffee,depthTest:false,transparent:true,opacity:.94}));
+  private readonly guide = new T.Mesh(new T.CylinderGeometry(.042,.042,1,8),
+    new T.MeshBasicMaterial({color:0xffff68,depthTest:false,transparent:true,opacity:.94}));
+  private readonly guideOutline = new T.Mesh(new T.CylinderGeometry(.076,.076,1,8),
+    new T.MeshBasicMaterial({color:0x152941,depthTest:false,transparent:true,opacity:.88}));
   private readonly foot = new T.Mesh(new T.RingGeometry(.171,.243,26).rotateX(-Math.PI/2),
     new T.MeshBasicMaterial({color:0x94fff7,depthTest:false,transparent:true,side:T.DoubleSide}));
   private readonly voidGrid: T.Mesh<T.PlaneGeometry,T.ShaderMaterial>;
@@ -188,11 +190,12 @@ export class BuildOverlay {
     this.voidGrid=new T.Mesh(new T.PlaneGeometry(5,5).rotateX(-Math.PI/2),this.grid.material.clone());
     this.voidGrid.material.defines = {VOID_GRID:1};
     this.voidGrid.material.uniforms = this.grid.material.uniforms;
+    this.guideOutline.renderOrder=7;
     this.guide.renderOrder=this.foot.renderOrder=8;
-    this.voidGrid.visible=this.guide.visible=this.foot.visible=false;
+    this.guideOutline.visible=this.voidGrid.visible=this.guide.visible=this.foot.visible=false;
     this.link.visible = false;
     this.link.frustumCulled = false;
-    this.root.add(this.grid,this.voidGrid,this.guide,this.foot,this.link);
+    this.root.add(this.grid,this.voidGrid,this.guideOutline,this.guide,this.foot,this.link);
     this.root.visible = false;
   }
 
@@ -201,12 +204,14 @@ export class BuildOverlay {
   cursor(point: Vec3 | null, ground: number | null, deck: number, portal?: Vec3): void {
     this.link.visible = !!portal && !!point;
     this.voidGrid.visible = !!point && ground===null;
-    this.guide.visible=this.foot.visible = !!point && (ground===null || Math.abs(ground-point.y)>.08);
+    this.guideOutline.visible=this.guide.visible=this.foot.visible = !!point && (ground===null || Math.abs(ground-point.y)>.08);
     if (!point) return;
     this.voidGrid.position.set(point.x,deck-.018,point.z);
     const footY = ground ?? Math.min(deck-.25,point.y-1.6);
     this.guide.position.set(point.x,(point.y+footY)/2,point.z);
     this.guide.scale.y = Math.abs(point.y-footY);
+    this.guideOutline.position.copy(this.guide.position);
+    this.guideOutline.scale.copy(this.guide.scale);
     this.foot.position.set(point.x,footY+.018,point.z);
     this.grid.material.uniforms.cursor!.value.set(point.x, point.z);
     if (!portal) return;

@@ -449,6 +449,7 @@ export class GameApp {
       const trap = match.traps.find((t) => t.uid === uid);
       return trap ? trapMotion(trap.trapId, match.phase==='BUILD_PHASE' && trap.trapId==='moving_platform'?0:frame.roundTime) : null;
     });
+    controls.afterRender();
     this.feedback.tick(match, frame);
   }
   private background() {

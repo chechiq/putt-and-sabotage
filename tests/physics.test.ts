@@ -1,3 +1,6 @@
+import {placementPose} from '../src/core/BuildGrid';
+import {trapSolidDescs} from '../src/physics/colliders';
+import {trapFrame,fromTrapSpace,toTrapSpace} from '../src/traps/effects';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALL, CUP, MATERIALS, PHYSICS, SHOT, TIMERS, TRAPS } from '../src/constants';
@@ -302,10 +305,28 @@ describe('traps', () => {
     expect(ballOf(world).grounded).toBe(true);
     expect(world.getSurfaceHeightAt(2,0)).toBe(0);
     expect(world.getSurfaceHeightAt(0,0)).toBeNull();
+    expect(world.canShoot('a')).toBe(true);
+    for(let i=0;i<120;i++)world.stepFixed();
+    expect(ballOf(world).position.x).toBeCloseTo(-2.2,1);
+    expect(ballOf(world).grounded).toBe(true);
     world.setRoundTime(3);
     expect(world.getSurfaceHeightAt(-2,0)).toBe(0);
     world.setTraps([]);
     expect(world.getSurfaceHeightAt(-2,0)).toBeNull();
+  });
+  it('matches analytical triggers to the tilted Rapier sensor in both directions',async()=>{
+    await createWorld('bastion');
+    for(const id of ['ice','glue','boost','spike_trap'] as const){
+      const pose=placementPose(COURSES.bastion,[],id,{cx:-14,cz:0},1);
+      const frame=trapFrame({...trap(id,0,0,1),...pose});
+      const [desc]=trapSolidDescs(frame);
+      expect(desc.isSensor).toBe(true);
+      expect(desc.rotation).toMatchObject(pose.tilt!);
+      const p=toTrapSpace(frame,fromTrapSpace(frame,{x:.18,y:.2,z:-.28}));
+      expect(p.x).toBeCloseTo(.18);
+      expect(p.y).toBeCloseTo(.2);
+      expect(p.z).toBeCloseTo(-.28);
+    }
   });
   it('lands on a raised bridge and rebounds off the wall on top', async()=>{
     const bridge=trap('wood_bridge',-1.5,-.75,0,{position:{x:0,y:1,z:0}});
